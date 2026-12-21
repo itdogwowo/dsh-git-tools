@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Git source tree">
+  <defs>
+    <linearGradient id="dshGitToolsTrunk" x1="12.5" y1="5" x2="12.5" y2="31" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1B6E5F"/>
+      <stop offset="1" stop-color="#2D927D"/>
+    </linearGradient>
+  </defs>
+  <path d="M12.5 10.9v14.2" fill="none" stroke="url(#dshGitToolsTrunk)" stroke-width="3" stroke-linecap="round"/>
+  <path d="M12.5 19.4c6 0 10-2.5 10.7-7.5" fill="none" stroke="#5BA894" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="12.5" cy="7.6" r="3.3" fill="url(#dshGitToolsTrunk)"/>
+  <circle cx="12.5" cy="28.4" r="3.3" fill="url(#dshGitToolsTrunk)"/>
+  <circle cx="23.2" cy="8.4" r="3.3" fill="#5BA894"/>
+</svg>

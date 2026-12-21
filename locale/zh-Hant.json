@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Git 原始碼樹",
+    "description": "在目前 Session 工作區中只讀檢視 Git 的 Source tree 分頁（位於「對話／軌跡」旁）與左側欄入口。頁首顯示工作區名稱和路徑。歷史（History）顯示多線 commit 圖與全部分支、標籤；改動（Changes）顯示工作區與逐檔 diff；簽章與認證（Signatures & credentials）顯示 commit 簽章狀態、簽章設定、credential helper 名稱與遠端。不會 stage、commit、push、fetch、修改憑證，也不會開啟其他儲存庫。需要 PATH 中有 git。"
+  }
+}

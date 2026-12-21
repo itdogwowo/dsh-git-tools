@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Git source tree",
+    "description": "A read-only Git view for the current Session's workspace, in a Source tree tab beside Chat / Trajectory and in the left sidebar. The header names the workspace and its path. History shows a multi-lane commit graph plus every branch and tag; Changes shows the working tree and file diffs; Signatures & credentials shows commit-signature status, signing settings, credential-helper names, and remotes. It never stages, commits, pushes, fetches, edits credentials, or opens another repository. Requires git on PATH."
+  }
+}
