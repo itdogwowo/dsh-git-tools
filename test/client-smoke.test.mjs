@@ -249,6 +249,9 @@ test('client styles use only DSH theme tokens plus the frame clearance variable'
   assert.equal(/@media \(max-width:/.test(source), false)
   assert.match(source, /\.gst-syncGroup \.gst-syncBtn \{[^}]*width: 88px;[^}]*height: 28px;/)
   assert.match(source, /\.gst-syncIcon \{[^}]*width: 14px;[^}]*height: 14px;/)
+  assert.match(source, /\.gst-dockFields \.gst-input \{[^}]*height: 52px;[^}]*font-size: 12px;/)
+  assert.match(source, /\.gst-dockFields \.gst-textarea \{[^}]*height: 52px;/)
+  assert.match(source, /\.gst-composerSubmit\.gst-commitBtn \{[^}]*min-width: 148px;[^}]*height: 32px;/)
 })
 
 function flattenTree(node, output = []) {
@@ -647,6 +650,55 @@ test('ChangesPanel renders the commit composer, grouped files, and per-file stag
   assert.ok(nodes.some((node) => node.type === 'input' && node.props.name === 'commit-summary'))
   assert.ok(nodes.some((node) => node.type === 'textarea' && node.props.name === 'commit-description'))
   assert.ok(nodes.some((node) => node.type === 'input' && node.props.type === 'checkbox'))
+  const summaryInput = nodes.find((node) => node.type === 'input' && node.props.name === 'commit-summary')
+  const descriptionInput = nodes.find((node) => node.type === 'textarea' && node.props.name === 'commit-description')
+  const amendInput = nodes.find((node) => node.type === 'input' && node.props.type === 'checkbox')
+  assert.ok(nodes.indexOf(summaryInput) < nodes.indexOf(descriptionInput))
+  assert.ok(nodes.indexOf(descriptionInput) < nodes.indexOf(amendInput))
+  assert.ok(nodes.indexOf(amendInput) < nodes.indexOf(submit))
+  assert.match(nodeText(nodes.find((node) => node.props?.className === 'gst-stagedPill')), /1 staged/)
+  const fieldLabels = nodes.filter((node) => node.props?.className === 'gst-fieldLabel')
+  assert.equal(fieldLabels.length, 2)
+  assert.match(nodeText(fieldLabels[0]), new RegExp(t('commit.summary') + '.*' + t('commit.required')))
+  assert.match(nodeText(fieldLabels[1]), new RegExp(t('commit.description') + '.*' + t('commit.optional')))
+})
+
+test('ChangesPanel replaces the clean working tree with one clean stage and an amend path', () => {
+  const { plugin } = loadBundle(fakeReact())
+  const t = makeT(plugin)
+  const snapshot = {
+    state: 'ok',
+    sessionId: 's1',
+    fetchedAt: 100,
+    head: { branch: 'main', detached: false, unborn: false, oid: 'a'.repeat(40) },
+    changes: {
+      counts: { staged: 0, modified: 0, untracked: 0, conflicts: 0 },
+      total: 0,
+      truncated: false,
+      files: [],
+    },
+    commits: [],
+    graphRows: [],
+    refs: null,
+    auth: null,
+  }
+  const tree = plugin.__test.ChangesPanel({
+    t, sessionId: 's1', snapshot, onChanged() {}, notify() {},
+  })
+  const nodes = flattenTree(tree)
+  assert.equal(nodes.some((node) => node.type === 'form'), false)
+  assert.ok(nodes.some((node) => node.props?.className === 'gst-cleanStage'))
+  assert.match(nodeText(tree), new RegExp(t('commit.cleanHint')))
+  assert.match(nodeText(tree), new RegExp(t('changes.empty')))
+  assert.equal(nodeText(tree).includes(t('changes.selectHint')), false)
+  assert.equal(nodes.some((node) => node.props?.name === 'commit-summary'), false)
+  assert.equal(nodes.some((node) => node.props?.type === 'submit'), false)
+  assert.equal(nodes.some((node) => node.props?.className === 'gst-stagedPill'), false)
+  const amend = nodes.find((node) => node.type === 'button'
+    && String(node.props.className).includes('gst-cleanAmend'))
+  assert.ok(amend)
+  assert.equal(nodeText(amend), t('commit.amendCleanAction'))
+  assert.equal(amend.props.disabled, undefined)
 })
 
 test('ChangesPanel pauses bulk actions and commit while conflicts remain, and labels per-file resolution', () => {

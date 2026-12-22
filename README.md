@@ -38,7 +38,11 @@ scrolling panes.
   groups with inline Stage/Unstage (and **Mark resolved** for conflicts) on the
   left, the selected file's line-numbered diff on the right, and a docked
   commit composer along the bottom. Conflicts are pinned to the top of the
-  unstaged group. **Commit** is the single filled primary action.
+  unstaged group. The composer orders **Summary** (required) and **Description**
+  (optional) as equally tall fields, with Amend and Commit on one action row;
+  a clean working tree replaces the split and composer with one centred clean
+  stage that keeps an **Amend the last commit** entry. **Commit** is the single
+  filled primary action.
 - **Signatures & credentials** — a quiet read-only view of helper names, remote
   hosts, signing policy, and recent signature checks.
 - `Alt+1` / `Alt+2` / `Alt+3` switch views; `Ctrl/Cmd+Enter` commits from the
