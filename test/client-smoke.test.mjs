@@ -247,6 +247,8 @@ test('client styles use only DSH theme tokens plus the frame clearance variable'
   assert.match(source, /@container gst-main \(max-width: 900px\)/)
   assert.match(source, /@container gst-page \(max-width: 900px\)/)
   assert.equal(/@media \(max-width:/.test(source), false)
+  assert.match(source, /\.gst-syncGroup \.gst-syncBtn \{[^}]*width: 88px;[^}]*height: 28px;/)
+  assert.match(source, /\.gst-syncIcon \{[^}]*width: 14px;[^}]*height: 14px;/)
 })
 
 function flattenTree(node, output = []) {
@@ -751,7 +753,13 @@ test('SyncActions shows ahead/behind counts, honours disabled sync states, and o
   const buttons = nodes.filter((node) => node.type === 'button')
   const push = buttons.find((node) => String(node.props['aria-label']).startsWith(t('sync.push')))
   const pull = buttons.find((node) => String(node.props['aria-label']).startsWith(t('sync.pull')))
-  assert.ok(push && pull)
+  const fetch = buttons.find((node) => String(node.props['aria-label']).startsWith(t('sync.fetch')))
+  assert.ok(push && pull && fetch)
+  assert.equal(buttons.filter((node) => String(node.props.className).split(' ').includes('gst-syncBtn')).length, 3)
+  const glyphs = nodes.filter((node) => typeof node.type === 'function'
+    && ['FetchGlyph', 'PullGlyph', 'PushGlyph'].includes(node.type.name))
+  assert.equal(glyphs.length, 3)
+  assert.ok(glyphs.every((node) => node.props.size === 14))
   assert.equal(push.props.disabled, false)
   assert.match(nodeText(push), /↑2/)
   assert.match(nodeText(pull), /↓1/)
