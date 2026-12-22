@@ -24,7 +24,8 @@ dashboard: a compact top bar, a persistent workspace sidebar, and independently
 scrolling panes.
 
 - **Top bar** — workspace/repository identity, current branch, three
-  icon-labelled and equal-sized **Fetch / Pull / Push** buttons, and Refresh.
+  icon-labelled, individually outlined, equal-sized **Fetch / Pull / Push**
+  buttons, and Refresh.
   The sidebar holds the **History**, **Changes**, and
   **Signatures & credentials** views plus a persistent refs tree that can be
   filtered; **New branch** opens inline and non-current local branches offer
