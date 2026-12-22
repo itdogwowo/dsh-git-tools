@@ -846,6 +846,12 @@ test('ChangesPanel renders the commit composer, grouped files, and per-file stag
   assert.equal(nodeText(stagedGroupCount), '1')
   const submit = nodes.find((node) => node.type === 'button' && node.props.type === 'submit')
   assert.ok(submit)
+  const aiButton = nodes.find((node) => node.type === 'button' && String(node.props.className).includes('gst-aiSuggest'))
+  assert.ok(aiButton)
+  assert.equal(aiButton.props.type, 'button')
+  assert.equal(aiButton.props.disabled, false)
+  assert.equal(aiButton.props.title, t('commit.aiTitle'))
+  assert.match(nodeText(aiButton), new RegExp(t('commit.aiSuggest')))
   assert.equal(submit.props.disabled, true)
   assert.equal(nodeText(submit), t('commit.buttonOne'))
   const stageButtons = nodes.filter((node) => node.props?.['aria-label'] === t('changes.stageFile', { path: 'working.txt' }))
@@ -902,6 +908,7 @@ test('ChangesPanel replaces the clean working tree with one clean stage and an a
   assert.equal(nodes.some((node) => node.props?.name === 'commit-summary'), false)
   assert.equal(nodes.some((node) => node.props?.type === 'submit'), false)
   assert.equal(nodes.some((node) => node.props?.className === 'gst-stagedPill'), false)
+  assert.equal(nodes.some((node) => String(node.props?.className).includes('gst-aiSuggest')), false)
   const amend = nodes.find((node) => node.type === 'button'
     && String(node.props.className).includes('gst-cleanAmend'))
   assert.ok(amend)
@@ -957,6 +964,10 @@ test('ChangesPanel pauses bulk actions and commit while conflicts remain, and la
   const stageAll = buttons.find((node) => nodeText(node) === t('changes.stageAll'))
   const unstageAll = buttons.find((node) => nodeText(node) === t('changes.unstageAll'))
   const submit = buttons.find((node) => node.props.type === 'submit')
+  const aiButton = buttons.find((node) => String(node.props.className).includes('gst-aiSuggest'))
+  assert.ok(aiButton)
+  assert.equal(aiButton.props.disabled, true)
+  assert.equal(aiButton.props.title, t('commit.aiConflict'))
   assert.equal(stageAll.props.disabled, true)
   assert.equal(unstageAll.props.disabled, true)
   assert.equal(submit.props.disabled, true)
@@ -1070,6 +1081,7 @@ test('new action errors are translated and the old Source tree branding is gone'
     'action-busy',
     'checkout-needs-confirm',
     'credentials-unavailable', 'credentials-failed', 'invalid-realm', 'invalid-username', 'invalid-secret',
+    'ai-unavailable', 'ai-timeout', 'ai-failed', 'ai-bad-output', 'ai-no-staged', 'ai-diff-too-large', 'ai-stale',
   ]
   for (const code of codes) {
     const text = plugin.__test.errorText(t, code)

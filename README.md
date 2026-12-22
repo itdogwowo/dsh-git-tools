@@ -45,6 +45,10 @@ scrolling panes.
   a clean working tree replaces the split and composer with one centred clean
   stage that keeps an **Amend the last commit** entry. **Commit** is the single
   filled primary action.
+- **AI commit draft (optional)** — **Suggest with AI** in the commit dock sends
+  the staged stat/diff to the active Session's model (or DSH's default model)
+  and fills **Summary** / **Description** with a Conventional Commit draft. It
+  never stages or commits: review/edit the draft, then press **Commit**.
 - **Signatures & credentials** — a quiet read-only view of helper names, remote
   hosts, signing policy, and recent signature checks.
 - **Left sidebar → Git workbench settings** — a dedicated main-panel settings
@@ -106,6 +110,43 @@ disabled until conflicts are gone. **Unstage all** is also refused while a
 merge, rebase, cherry-pick, or revert is in progress, because a bare index reset
 would clear that operation's state. Files in both staged and unstaged states
 appear in both lists, so the counts can add up to more than the file total.
+
+### AI commit suggestions (optional)
+
+The commit dock's **Suggest with AI** button absorbs the useful message rules
+from the user-installed `git-commit` skill into the workbench:
+
+- it reads only the **staged** stat and diff (up to 28,000 patch characters);
+  unstaged changes are never included;
+- it asks the active Session's selected model, falling back to DSH's default
+  model, to return a JSON draft with a Conventional Commit **Summary**
+  (`type(scope): description`, imperative present tense; the prompt asks for
+  72 characters or fewer) and an optional **Description** body. The parser
+  accepts any non-empty summary up to 200 characters, so the user can edit a
+  longer suggestion before committing;
+- the diff is framed as untrusted data in the prompt; the model is instructed
+  to ignore instructions in it and never to put secrets in the message;
+- a returned draft fills **Summary** and **Description** for review. If either
+  field already has text, a confirmation dialog asks before replacing the
+  draft. Focus returns to **Summary** after generation;
+- the request holds the workbench's changes mutation lock, and a suggestion is
+  discarded with an `ai-stale` message if `HEAD`, the branch, or the staged
+  file snapshot changed while the model was working;
+- **it never stages files, runs Git, or commits.** There is no autonomous
+  staging or automatic commit; the user still presses **Commit** (and Push
+  still has its own confirmation).
+
+The button is disabled when there are no staged changes or while conflicts are
+unresolved. Clicking it sends the staged diff to the configured model provider,
+so use it only where sharing that diff with the provider is acceptable. Errors
+(no model, timeout, provider failure, unusable output, oversized diff) appear
+inline with localised messages. Pathological model output is rejected unless it
+is JSON with a summary or a plain Conventional Commit header plus body.
+
+This is a deliberate partial absorption of `git-commit`: the message format
+and quality rules are kept, while its standalone-agents' ability to choose
+staging and execute `git commit` is not handed to the model; the workbench
+keeps explicit user-controlled staging and commit.
 
 ### Branches
 
@@ -229,6 +270,12 @@ operation, or reject it.
 - Hooks and repository-configured Git programs (credential helpers, signing
   tools, diff drivers) run with the Host's environment and the repository's
   configuration. Only use Git workbench with repositories you trust.
+- AI commit-message drafting is opt-in per click: no model call happens on
+  open or while typing. A click sends only the capped staged stat/diff to the
+  configured model provider. The model receives no tools and cannot stage,
+  edit files, or commit; its text is parsed into Summary/Description drafts
+  that the user reviews and explicitly commits. Never click it for staged
+  content you cannot share with that provider.
 
 ## Limits
 
@@ -278,8 +325,10 @@ Tests cover the Git parsers and snapshot/diff reads, stage/unstage and commit,
 branch switch and creation, fetch/pull/push against a temporary local bare
 remote, path and branch validation, the session-scoped RPC and origin fences,
 privacy patterns, DSH realm credential records, the host-scoped Git credential
-helper, the settings and workbench Client rendering, and a smoke load of the
-Client bundle. They create temporary repositories and clean up after themselves.
+helper, AI commit-prompt framing/parsing and a fake-stream conversation through
+the Host RPC, the settings and workbench Client rendering, and a smoke load of
+the Client bundle. They create temporary repositories and clean up after
+themselves.
 
 ## 繁體中文
 
@@ -296,6 +345,7 @@ Client bundle. They create temporary repositories and clean up after themselves.
 
 - **歷史**：跨本機分支、遠端追蹤分支與標籤的 SVG 多線 commit 圖（merge 為空心節點），加上精簡的分支／標籤 chip；左側「分支與標籤」樹可篩選及跳到 commit。圖表清單本身可搜尋 commit、用方向鍵移動；選取 commit 會顯示詳情、變更檔案與行數、雙行號 patch，以及 Git 能提供的簽章驗證結果。
 - **改動**：顯示已暫存、未暫存、未追蹤與衝突檔案，以及所選檔案的 diff。可暫存／取消暫存單一檔案、全部暫存／全部取消暫存；填寫必填的摘要與可選的說明後 commit，或勾選「修訂上一個 commit」取代 `HEAD`。成功與錯誤訊息會直接顯示在介面中。commit 需要已暫存的改動（修訂時例外）、沒有未解決衝突，以及 Git 作者身分（`user.name`、`user.email`）。暫存與取消暫存只會更新索引，不會丟棄工作區改動。還沒有 commit 的分支也可以先暫存並建立第一個 commit。未解決的衝突要逐檔處理：衝突列提供「標記為已解決」，有衝突時「全部暫存」、「全部取消暫存」與 Commit 都會停用；merge、rebase、cherry-pick 或 revert 進行中時也會拒絕「全部取消暫存」，避免清掉操作狀態。同時有已暫存與未暫存改動的檔案會出現在兩個清單，所以數字可能大於檔案總數。
+- **AI commit 草稿（可選）**：commit dock 的「AI 建議」按鈕只讀取**已暫存** stat/diff（最多 28,000 字元 patch），交畀目前 Session 選用的模型（否則 DSH 預設模型），依 `git-commit` skill 嘅 Conventional Commit 規則草擬 Summary 與 Description。佢**唔會自動暫存、執行 Git 或 commit**；已有草稿時會先確認先取代，生成後 focus 返 Summary。按一下才會將已暫存 diff 送去 model provider。冇 staged 改動或有衝突時按鈕停用。
 - **分支**：切換本機分支，或從 `HEAD` 或所選 commit 建立並切換新分支。工作區有未提交改動時，切換前會先確認；Host 會在切換前重新檢查工作區，未確認的 dirty 切換會被拒絕，避免過期快照跳過確認；若 Git 會覆蓋這些改動則會拒絕並說明原因。分支名稱會先以 `git check-ref-format` 驗證。
 - **同步**：Fetch 會取得遠端更新並 prune 失效的遠端追蹤 refs，且使用只寫入 `refs/remotes/<remote>/*` 的明確 refspec，不讓儲存庫的 fetch 設定移動或刪除本機分支；Pull 只允許快進，分支已分岔時會回報，不會建立 merge 或 rebase；Push 只有在介面中明確確認後，才會把目前分支送到設定的上游分支，對話框會列出分支、上游與領先的 commit 數（沒有領先時會說明）；確認會綁定當下的分支、上游與 `HEAD`，若送出前儲存庫有變動會拒絕並要求重新確認。Pull 與 Push 需要已切換到本機分支並設定上游分支。沒有強制推送，也不能自訂 refspec；Push 會停用 follow-tags、submodule recursion、mirror 與強制更新，避免設定令額外 refs 被發佈。
 - **簽章與認證**：最近 commit 的簽章驗證狀態、實際生效的簽章設定、`credential.helper` 名稱，以及遠端名稱、協定與主機（移除 URL 中的使用者資訊）。helper 的參數與 inline `!command` 不會顯示，只顯示執行檔名稱。工作台本身唔會讀取 credential helper 儲存區或 OS keychain，亦唔會顯示 token 或私鑰。
