@@ -129,9 +129,11 @@ test('apply registers the sidebar entry and matching main panel, and all locale 
   assert.equal(sidebar.options.id, 'git-workbench')
   assert.equal(typeof sidebar.options.order, 'number')
   assert.equal(typeof sidebar.options.label, 'function')
-  assert.equal(sidebar.options.label(), 'Git workbench')
+  assert.equal(sidebar.options.label(), 'Git workbench settings')
   assert.equal(typeof main.component, 'function')
   assert.equal(typeof sidebar.component, 'function')
+  assert.notEqual(main.component, view.component)
+  assert.equal(main.component, plugin.__test.MainGitSettingsPage)
   assert.equal(view.options.id, 'git-workbench')
   assert.equal(view.options.order, 20)
   assert.equal(view.options.locale, 'dsh-git-tools')
@@ -144,11 +146,12 @@ test('apply registers the sidebar entry and matching main panel, and all locale 
   assert.equal(icon.props['aria-hidden'], 'true')
 
   active = 'zh-TW'
-  assert.equal(sidebar.options.label(), 'Git 工作台')
+  assert.equal(sidebar.options.label(), 'Git 工作台設定')
+  assert.equal(view.options.label(), 'Git 工作台')
   assert.equal(ctx.locale.bind('dsh-git-tools')('tab.history'), '歷史')
 })
 
-test('the main panel follows the Session retained by the main view', () => {
+test('the retained-Session selector picks the Session marked by the main view', () => {
   const { plugin } = loadBundle(fakeReact())
   const { mainSessionIdOf } = plugin.__test
   const state = {
@@ -499,6 +502,132 @@ function nodeText(node) {
 function makeT(plugin, locale = 'en') {
   return (key, params) => interpolate(plugin.__dicts[locale][key] ?? key, params)
 }
+
+function loadHydrated(values) {
+  const base = fakeReact()
+  let index = 0
+  const react = {
+    ...base,
+    useState(initial) {
+      const value = index < values.length ? values[index] : initial
+      index += 1
+      return [typeof value === 'function' ? value() : value, () => {}]
+    },
+  }
+  return loadBundle(react)
+}
+
+const SETTINGS_ITEM = { id: 'realm-aaaaaaaaaaaaaaaaaaaa', realm: 'github.com', username: 'alice', hasSecret: true }
+
+function settingsState(overrides = {}) {
+  const state = {
+    items: [SETTINGS_ITEM], supported: true, loading: false, loadError: null,
+    realm: '', username: '', secret: '', secretVisible: false, editingId: null,
+    saving: false, deletingId: null, formError: null, notice: null, removeItem: null,
+    deleteError: null,
+    ...overrides,
+  }
+  return [
+    state.items, state.supported, state.loading, state.loadError,
+    state.realm, state.username, state.secret, state.secretVisible, state.editingId,
+    state.saving, state.deletingId, state.formError, state.notice, state.removeItem, state.deleteError,
+  ]
+}
+
+test('GitSettingsPage is a dedicated settings screen for realm credentials', () => {
+  const { plugin } = loadHydrated(settingsState())
+  const t = makeT(plugin)
+  const tree = plugin.__test.GitSettingsPage({ t })
+  const nodes = flattenTree(tree)
+  assert.ok(nodes.some((node) => node.props?.className === 'gst-settingsScroll'))
+  assert.ok(nodes.some((node) => node.props?.className === 'gst-settingsGrid'))
+  assert.equal(nodes.filter((node) => node.props?.className === 'gst-settingsRow').length, 1)
+  const text = nodeText(tree)
+  assert.match(text, /github\.com/)
+  assert.match(text, /alice/)
+  assert.match(text, new RegExp(t('settings.usageTitle')))
+  assert.match(text, new RegExp(t('settings.scopeBody').slice(0, 24)))
+  const realm = nodes.find((node) => node.type === 'input' && node.props.name === 'credential-realm')
+  const secret = nodes.find((node) => node.type === 'input' && node.props.name === 'credential-secret')
+  assert.ok(realm)
+  assert.equal(realm.props.value, '')
+  assert.equal(realm.props.readOnly, false)
+  assert.equal(secret.props.type, 'password')
+  assert.equal(secret.props.value, '')
+  assert.ok(nodes.some((node) => node.type === 'button'
+    && node.props['aria-label'] === t('settings.editAction', { realm: 'github.com' })))
+  assert.ok(nodes.some((node) => node.type === 'button'
+    && node.props['aria-label'] === t('settings.removeAction', { realm: 'github.com' })))
+  const submit = nodes.find((node) => node.type === 'button' && node.props.type === 'submit')
+  assert.match(nodeText(submit), new RegExp(t('settings.save')))
+  assert.equal(nodes.some((node) => node.props?.className === 'gst-settingsList' && node.props.role === 'list'), true)
+})
+
+test('GitSettingsPage switches the form into edit mode without ever prefilling the secret', () => {
+  const { plugin } = loadHydrated(settingsState({
+    realm: 'github.com', username: 'alice', editingId: SETTINGS_ITEM.id,
+  }))
+  const t = makeT(plugin)
+  const tree = plugin.__test.GitSettingsPage({ t })
+  const nodes = flattenTree(tree)
+  const realm = nodes.find((node) => node.type === 'input' && node.props.name === 'credential-realm')
+  const username = nodes.find((node) => node.type === 'input' && node.props.name === 'credential-username')
+  const secret = nodes.find((node) => node.type === 'input' && node.props.name === 'credential-secret')
+  assert.equal(realm.props.value, 'github.com')
+  assert.equal(realm.props.readOnly, true)
+  assert.equal(realm.props['aria-readonly'], 'true')
+  assert.equal(username.props.value, 'alice')
+  assert.equal(secret.props.value, '')
+  assert.equal(secret.props.placeholder, t('settings.secretKeepPlaceholder'))
+  const submit = nodes.find((node) => node.type === 'button' && node.props.type === 'submit')
+  assert.match(nodeText(submit), new RegExp(t('settings.update')))
+  assert.match(nodeText(tree), new RegExp(t('settings.formEditHint')))
+  assert.ok(nodes.some((node) => node.type === 'button'
+    && String(node.props.className).includes('gst-settingsCancelEdit')))
+})
+
+test('GitSettingsPage renders loading, empty, unavailable, and remove-confirmation states', () => {
+  const loading = loadHydrated(settingsState({ items: [], loading: true }))
+  const loadingNodes = flattenTree(loading.plugin.__test.GitSettingsPage({ t: makeT(loading.plugin) }))
+  assert.ok(loadingNodes.some((node) => node.props?.className === 'gst-settingsState'))
+  assert.equal(loadingNodes.some((node) => node.props?.className === 'gst-settingsRow'), false)
+
+  const empty = loadHydrated(settingsState({ items: [] }))
+  const emptyText = nodeText(empty.plugin.__test.GitSettingsPage({ t: makeT(empty.plugin) }))
+  assert.match(emptyText, new RegExp(makeT(empty.plugin)('settings.empty')))
+  assert.match(emptyText, new RegExp(makeT(empty.plugin)('settings.emptyHint')))
+
+  const unavailable = loadHydrated(settingsState({ items: [], supported: false }))
+  const unavailableTree = unavailable.plugin.__test.GitSettingsPage({ t: makeT(unavailable.plugin) })
+  const unavailableNodes = flattenTree(unavailableTree)
+  assert.match(nodeText(unavailableTree), new RegExp(makeT(unavailable.plugin)('settings.unavailable')))
+  assert.equal(unavailableNodes.some((node) => node.props?.name === 'credential-realm'), false)
+
+  const failedDelete = loadHydrated(settingsState({ deleteError: { code: 'credentials-failed', message: '' } }))
+  const failedDeleteT = makeT(failedDelete.plugin)
+  const failedDeleteNodes = flattenTree(failedDelete.plugin.__test.GitSettingsPage({ t: failedDeleteT }))
+  const deleteErrorNode = failedDeleteNodes.find((node) => node.type === failedDelete.plugin.__test.ActionError
+    && node.props.message === failedDeleteT('settings.deleteFailed'))
+  assert.ok(deleteErrorNode)
+  const saveErrorNode = failedDeleteNodes.find((node) => node.type === failedDelete.plugin.__test.ActionError
+    && node.props.message === failedDeleteT('settings.saveFailed'))
+  assert.ok(saveErrorNode)
+  assert.equal(saveErrorNode.props.error, null)
+
+  const failedLoad = loadHydrated(settingsState({ loadError: { code: 'credentials-failed', message: '' } }))
+  const failedLoadT = makeT(failedLoad.plugin)
+  const failedLoadNodes = flattenTree(failedLoad.plugin.__test.GitSettingsPage({ t: failedLoadT }))
+  assert.ok(failedLoadNodes.some((node) => node.type === failedLoad.plugin.__test.ActionError
+    && node.props.message === failedLoadT('settings.loadFailed')))
+  assert.equal(failedLoadNodes.some((node) => node.props?.name === 'credential-realm'), false)
+
+  const removing = loadHydrated(settingsState({ removeItem: SETTINGS_ITEM }))
+  const removingTree = removing.plugin.__test.GitSettingsPage({ t: makeT(removing.plugin) })
+  const dialog = flattenTree(removingTree).find((node) => node.type === removing.plugin.__test.ConfirmDialog)
+  assert.ok(dialog)
+  assert.match(dialog.props.title, /github\.com/)
+  assert.equal(dialog.props.confirmLabel, makeT(removing.plugin)('settings.removeConfirm'))
+})
 
 test('change grouping, stageability, commit labels, and messages handle partial staging and amendments', () => {
   const { plugin } = loadBundle(fakeReact())
@@ -852,6 +981,7 @@ test('new action errors are translated and the old Source tree branding is gone'
     'operation-in-progress', 'plan-changed',
     'action-busy',
     'checkout-needs-confirm',
+    'credentials-unavailable', 'credentials-failed', 'invalid-realm', 'invalid-username', 'invalid-secret',
   ]
   for (const code of codes) {
     const text = plugin.__test.errorText(t, code)

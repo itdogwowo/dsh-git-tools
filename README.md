@@ -8,13 +8,14 @@ changes, manage branches, and sync with remotes without leaving the conversation
 It is reachable in two places:
 
 - the **Git workbench** tab beside **Chat / Trajectory** in the conversation view;
-- the **Git workbench** entry in the left sidebar, which follows the Session
-  retained by the main view.
+- the **Git workbench settings** entry in the left sidebar, which opens a
+  separate main-panel settings screen for remote realm credentials. It is not
+  another copy of the workbench.
 
-The header shows the workspace name and the resolved repository root, so the
-repository being changed is always identified. Git workbench reads and writes
-only that repository; there is no folder picker, clone, or "open another
-project" action.
+The workbench header shows the workspace name and the resolved repository root,
+so the repository being changed is always identified. Inside a conversation,
+the workbench reads and writes only that Session's repository; there is no
+folder picker, clone, or "open another project" action.
 
 ## Interface
 
@@ -45,6 +46,12 @@ scrolling panes.
   filled primary action.
 - **Signatures & credentials** — a quiet read-only view of helper names, remote
   hosts, signing policy, and recent signature checks.
+- **Left sidebar → Git workbench settings** — a dedicated main-panel settings
+  screen, separate from the conversation workbench. It stores HTTPS realm
+  credentials (realm host, username, token/password) in the DSH credential
+  store, lists them without secrets, and supports edit/remove. The screen also
+  explains the scope and keeps **History / Changes / Sync** in the conversation
+  workbench.
 - `Alt+1` / `Alt+2` / `Alt+3` switch views; `Ctrl/Cmd+Enter` commits from the
   composer; `↑` / `↓` / `Home` / `End` move through the commit list.
 
@@ -129,7 +136,30 @@ configured), `credential.helper` names, and remote names with protocol and host.
 Helper arguments and inline `!command` helpers are omitted; only the executable
 name (or an inline-helper label) is shown. Userinfo is stripped from remote
 URLs. Git workbench never reads
-credential stores or keychains itself and never shows tokens or private keys.
+credential-helper stores or OS keychains itself, and never shows tokens or
+private keys in the workbench. HTTPS realm credentials saved from the settings
+screen are a separate, plugin-owned DSH credential record (see below).
+
+### Remote access settings (left sidebar)
+
+The left sidebar icon opens a global **Git workbench settings** main panel, not
+the per-Session workbench. It manages HTTPS realm credentials:
+
+- enter a **realm** (`github.com`, `gitlab.example.com:8443`, or an
+  `https://` origin without a path), a **username**, and a **token/password**;
+- records live in DSH's credential service as `grant` records named
+  `dsh-git-tools/realm-<hash>`. The browser receives only `id`, `realm`,
+  `username`, and `hasSecret`; a saved secret is write-only and is never listed
+  or returned to the client;
+- editing can change the username without resending the secret; a non-empty
+  token replaces it. The realm is read-only while editing (add a new record
+  for another realm). Removing a record asks for confirmation;
+- **Fetch / Pull / Push** ask Git to use the matching record only for an
+  HTTPS remote whose host (and non-default port) equals the realm. The
+  credential is handed to Git through a temporary, host-and-protocol-checking
+  credential helper supplied in the child-process environment. A redirect to
+  another host or plain HTTP gets no credential, and SSH remotes or realms
+  without a record continue to use Git's configured helpers/SSH agent.
 
 ## What changes the repository
 
@@ -168,16 +198,25 @@ operation, or reject it.
   `--ff-only`. Pushing requires an explicit confirmation and targets only the
   branch's configured upstream; arbitrary refspecs are not accepted. The
   confirmation checks the displayed branch, upstream, and `HEAD` again server-side.
-- Git workbench never reads credential stores or keychains itself and never
-  shows tokens or private keys. It reads `credential.helper` names, remote
-  protocol/host (with userinfo stripped), and whether signing keys or
-  allowed-signers files are configured. Helper arguments, inline shell helpers,
-  and signing-key paths are omitted from the snapshot.
-- Network commands use Git's configured credentials or SSH agent with
-  `GIT_TERMINAL_PROMPT=0`, so Git will not ask for a username or password on
-  the terminal. A credential helper or SSH agent that itself waits for
-  interaction can still block until the 60-second timeout; configure
-  non-interactive authentication for reliable fetch, pull, and push.
+- Git workbench never reads Git credential-helper stores or OS keychains
+  itself and never shows tokens or private keys in the workbench. It reads
+  `credential.helper` names, remote protocol/host (with userinfo stripped), and
+  whether signing keys or allowed-signers files are configured. Helper
+  arguments, inline shell helpers, and signing-key paths are omitted from the
+  snapshot.
+- Realm credentials are stored only as plugin-owned DSH credential records.
+  The credentials RPC never returns a saved secret; the Host reads the matching
+  record just before an HTTPS network command and passes it to a scoped Git
+  credential helper through the child process environment (not command
+  arguments). The helper answers only Git's matching host. Repository hooks
+  inherit that child environment during the network command, so only use
+  trusted repositories.
+- Network commands use the scoped realm helper when one matches, otherwise
+  Git's configured credentials or SSH agent, with `GIT_TERMINAL_PROMPT=0`, so
+  Git will not ask for a username or password on the terminal. A credential
+  helper or SSH agent that itself waits for interaction can still block until
+  the 60-second timeout; configure non-interactive authentication for reliable
+  fetch, pull, and push.
 - Hooks and repository-configured Git programs (credential helpers, signing
   tools, diff drivers) run with the Host's environment and the repository's
   configuration. Only use Git workbench with repositories you trust.
@@ -229,8 +268,9 @@ npm test
 Tests cover the Git parsers and snapshot/diff reads, stage/unstage and commit,
 branch switch and creation, fetch/pull/push against a temporary local bare
 remote, path and branch validation, the session-scoped RPC and origin fences,
-privacy patterns, and a smoke load of the Client bundle. They create temporary
-repositories and clean up after themselves.
+privacy patterns, DSH realm credential records, the host-scoped Git credential
+helper, the settings and workbench Client rendering, and a smoke load of the
+Client bundle. They create temporary repositories and clean up after themselves.
 
 ## 繁體中文
 
@@ -239,9 +279,9 @@ repositories and clean up after themselves.
 它出現在兩個地方：
 
 - 對話上方 **對話／軌跡** 分頁旁的 **Git 工作台** 分頁；
-- 左側欄的 **Git 工作台** 入口，會跟隨主檢視保留的 Session。
+- 左側欄的 **Git 工作台設定** 入口，會開啟獨立於對話的設定主頁，用嚟管理 HTTPS realm 認證。
 
-頁首會顯示工作區名稱與解析後的儲存庫根目錄，讓你知道正在操作哪個儲存庫。Git 工作台只會讀寫那個儲存庫；所有動作都作用於解析出的根目錄。沒有資料夾選擇器、clone 或「開啟其他專案」的功能。
+會話內工作台嘅頁首會顯示工作區名稱與解析後的儲存庫根目錄，讓你知道正在操作哪個儲存庫。Git 工作台只會讀寫那個儲存庫；所有動作都作用於解析出的根目錄。沒有資料夾選擇器、clone 或「開啟其他專案」的功能。
 
 ### 功能
 
@@ -249,7 +289,8 @@ repositories and clean up after themselves.
 - **改動**：顯示已暫存、未暫存、未追蹤與衝突檔案，以及所選檔案的 diff。可暫存／取消暫存單一檔案、全部暫存／全部取消暫存；填寫必填的摘要與可選的說明後 commit，或勾選「修訂上一個 commit」取代 `HEAD`。成功與錯誤訊息會直接顯示在介面中。commit 需要已暫存的改動（修訂時例外）、沒有未解決衝突，以及 Git 作者身分（`user.name`、`user.email`）。暫存與取消暫存只會更新索引，不會丟棄工作區改動。還沒有 commit 的分支也可以先暫存並建立第一個 commit。未解決的衝突要逐檔處理：衝突列提供「標記為已解決」，有衝突時「全部暫存」、「全部取消暫存」與 Commit 都會停用；merge、rebase、cherry-pick 或 revert 進行中時也會拒絕「全部取消暫存」，避免清掉操作狀態。同時有已暫存與未暫存改動的檔案會出現在兩個清單，所以數字可能大於檔案總數。
 - **分支**：切換本機分支，或從 `HEAD` 或所選 commit 建立並切換新分支。工作區有未提交改動時，切換前會先確認；Host 會在切換前重新檢查工作區，未確認的 dirty 切換會被拒絕，避免過期快照跳過確認；若 Git 會覆蓋這些改動則會拒絕並說明原因。分支名稱會先以 `git check-ref-format` 驗證。
 - **同步**：Fetch 會取得遠端更新並 prune 失效的遠端追蹤 refs，且使用只寫入 `refs/remotes/<remote>/*` 的明確 refspec，不讓儲存庫的 fetch 設定移動或刪除本機分支；Pull 只允許快進，分支已分岔時會回報，不會建立 merge 或 rebase；Push 只有在介面中明確確認後，才會把目前分支送到設定的上游分支，對話框會列出分支、上游與領先的 commit 數（沒有領先時會說明）；確認會綁定當下的分支、上游與 `HEAD`，若送出前儲存庫有變動會拒絕並要求重新確認。Pull 與 Push 需要已切換到本機分支並設定上游分支。沒有強制推送，也不能自訂 refspec；Push 會停用 follow-tags、submodule recursion、mirror 與強制更新，避免設定令額外 refs 被發佈。
-- **簽章與認證**：最近 commit 的簽章驗證狀態、實際生效的簽章設定、`credential.helper` 名稱，以及遠端名稱、協定與主機（移除 URL 中的使用者資訊）。helper 的參數與 inline `!command` 不會顯示，只顯示執行檔名稱。Git 工作台不會自行讀取憑證儲存區或 keychain，也不會顯示 token 或私鑰。
+- **簽章與認證**：最近 commit 的簽章驗證狀態、實際生效的簽章設定、`credential.helper` 名稱，以及遠端名稱、協定與主機（移除 URL 中的使用者資訊）。helper 的參數與 inline `!command` 不會顯示，只顯示執行檔名稱。工作台本身唔會讀取 credential helper 儲存區或 OS keychain，亦唔會顯示 token 或私鑰。
+- **左側 → Git 工作台設定**：獨立 main-panel 設定頁，唔係會話內工作台嘅副本。可新增／更新／移除 HTTPS realm 認證（realm 主機、使用者名稱、token 或密碼）；清單只顯示 realm、使用者名稱與 Stored 狀態，秘密只寫、唔會列出或預填。設定頁亦會講明 credential 只會用於匹配 host 嘅 HTTPS fetch／pull／push，SSH 遠端同冇記錄嘅 realm 沿用原有 Git credential helper。
 
 ### 會更動儲存庫的動作
 
@@ -269,8 +310,9 @@ commit 與 push 會沿用儲存庫設定的 Git hooks（例如 `pre-commit`、`c
 - 請求具 Session 範圍：瀏覽器不會提供儲存庫路徑或工作目錄；Host 只會依 `sessionId` 解析並使用包含該 Session 目錄的儲存庫。所有動作都作用於解析出的根目錄，頁首會顯示它。
 - Git 指令使用固定的參數陣列，不經過 shell。檔案操作只接受目前 `git status` 中出現的路徑；分支名稱以 `git check-ref-format` 驗證。
 - 不強制推送、不執行 `reset --hard`、不丟棄改動。Pull 只使用 `--ff-only`。Push 必須先明確確認，且只送往分支設定的上游分支，不接受任意 refspec；送出前會再次核對對話框顯示的分支、上游與 `HEAD`。
-- Git 工作台不會自行讀取憑證儲存區或 keychain，也不會顯示 token 或私鑰；它只讀取 `credential.helper` 名稱、遠端協定／主機（移除使用者資訊），以及簽章金鑰與 allowed-signers 檔案是否已設定。helper 參數、inline shell helper 與簽章金鑰路徑不會進入快照。
-- 網路指令使用 Git 已設定的憑證或 SSH agent，並設定 `GIT_TERMINAL_PROMPT=0`，所以 Git 不會在終端詢問帳密。若憑證 helper 或 SSH agent 本身需要互動，仍可能卡住至 60 秒逾時；建議設定非互動認證。
+- Git 工作台唔會自行讀取 credential helper 儲存區或 OS keychain，亦唔會喺工作台顯示 token 或私鑰；佢只讀取 `credential.helper` 名稱、遠端協定／主機（移除使用者資訊），以及簽章金鑰與 allowed-signers 檔案是否已設定。helper 參數、inline shell helper 與簽章金鑰路徑不會進入快照。
+- Realm 認證只會存為本插件擁有嘅 DSH credential record（`dsh-git-tools/realm-<hash>`）。RPC 永不回傳已儲存秘密；Host 只喺 HTTPS fetch／pull／push 前讀取匹配記錄，經 child process environment（唔係 command args）傳畀一個核對 protocol=https 同 host 嘅臨時 Git credential helper。Repository hooks 會繼承該 child environment，所以只對可信儲存庫使用。
+- 網路指令有匹配 realm 時使用上述 scoped helper，否則使用 Git 已設定嘅憑證或 SSH agent，並設定 `GIT_TERMINAL_PROMPT=0`，所以 Git 不會在終端詢問帳密。若憑證 helper 或 SSH agent 本身需要互動，仍可能卡住至 60 秒逾時；建議設定非互動認證。
 - Hooks 與儲存庫設定的 Git 程式（credential helper、簽章工具、diff driver）會以 Host 環境與儲存庫設定執行；只對可信任的儲存庫使用 Git 工作台。
 
 ### 限制
@@ -288,7 +330,7 @@ commit 與 push 會沿用儲存庫設定的 Git hooks（例如 `pre-commit`、`c
 1. 在 DSH 開啟 **Plugins → Add plugin**。
 2. 輸入這個 checkout 的絕對路徑或其 `link:` 規格：Windows 例如 `C:\Users\<you>\code\dsh-git-tools` 或 `link:C:\Users\<you>\code\dsh-git-tools`；macOS／Linux 例如 `/Users/<you>/code/dsh-git-tools` 或 `link:/Users/<you>/code/dsh-git-tools`。
 3. 安裝後，若 `dsh-git-tools` bundle 尚未啟用，請將它啟用。
-4. 開啟一個對話，選擇 **對話／軌跡** 旁的 **Git 工作台**，或左側欄的 **Git 工作台**。
+4. 開啟一個對話，選擇 **對話／軌跡** 旁的 **Git 工作台** 使用工作台；左側欄嘅 **Git 工作台設定** 就係另一個獨立設定頁。
 
 Add plugin 欄位需要絕對本機路徑或 `link:` 規格，相對路徑會被拒絕。套件名稱與 bundle id 仍是 `dsh-git-tools`。
 

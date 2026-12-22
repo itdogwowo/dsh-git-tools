@@ -1,7 +1,7 @@
 # Git 工作台 UI 設計方向（Git workbench）
 
 > 2026-12-22 · 設計提案（design direction）
-> 範圍：`dsh-git-tools` 的外觀與互動重整，不新增功能，也不改動 Git 安全邊界。本文描述目標樣貌，不是目前畫面的快照；SourceTree 只是研究參考，不是本插件的名稱，也不代表與其有任何關聯。
+> 範圍：`dsh-git-tools` 的外觀與互動重整，以及追加的左側設定主頁／HTTPS realm 認證（§11）；不改動既有 local／sync Git 安全邊界。本文描述目標樣貌，不是目前畫面的快照；SourceTree 只是研究參考，不是本插件的名稱，也不代表與其有任何關聯。
 
 ## 0. 決策摘要
 
@@ -11,7 +11,7 @@
 - **History 與 Working copy 是兩個一等工作區**：History 是 graph-first 清單 + 就地 inspector；Working copy 是分組清單 + diff + 底部 dock 的 commit composer。
 - **Working copy 是索引的可視化**：`Changes`（未暫存）→ `Staged`（已暫存），衝突固定在頂端；每個列是就地操作，不提供 discard。
 - **視覺克制**：只用 DSH host 主題 token；1px hairline、三層 surface、6–10% hover/selected 混色、單一 accent。不要圓角卡片、統計磚、陰影或彩色插圖。
-- **不擴張功能**：沒有 clone、repo manager、stash、merge、rebase、hunk/line staging、force push 或 credential 管理。
+- **不擴張功能**：沒有 clone、repo manager、stash、merge、rebase、hunk/line staging 或 force push；credential 管理只限左側設定主頁嘅 HTTPS realm 記錄，會話內嘅 workbench 唔負責管理秘密。
 
 ## 1. SourceTree 值得學的是骨架，不是外觀
 
@@ -219,7 +219,7 @@ SourceTree 把 Git 的物件模型變成可以一直待著的工作視窗，而�
 - **不抄 repo manager**：沒有 clone、開啟資料夾、最近使用、多 repo tab、repo picker；這個工作台只綁定目前 Session 的 repo root。
 - **不複製別人的程式碼、圖示、截圖、品牌或文字**：SourceTree 與 Fork 是專有軟體；Git Extensions、git-cola 是 GPL；SourceGit、GitAhead / Gittyup、GitHub Desktop 是 MIT。只借鏡互動模式，不引入任何二進位或素材，也不要用 SourceTree 當插件名稱。
 - **不加入破壞性動作**：沒有 discard、reset --hard、force push、刪除分支、任意 refspec、rebase / merge / cherry-pick / stash。也不做「commit then push」按鈕；push 永遠先確認。
-- **不做 line/hunk staging、管理或 dashboard**：插件只支援整檔 stage/unstage；不要為了看起來像 SourceTree 而放假的按鈕（stash、worktree、terminal、檔案樹等）。沒有 credential 編輯、簽章設定表單、SSH 金鑰管理；Signatures & credentials 只讀。不要統計卡、百分比、圖表、歡迎頁、「最近活動」卡片。
+- **不做 line/hunk staging、管理或 dashboard**：插件只支援整檔 stage/unstage；不要為了看起來像 SourceTree 而放假的按鈕（stash、worktree、terminal、檔案樹等）。會話內嘅 Signatures & credentials 仍然只讀；credential 編輯只限左側設定主頁（HTTPS realm 記錄），冇簽章設定表單或 SSH 金鑰管理。不要統計卡、百分比、圖表、歡迎頁、「最近活動」卡片。
 
 ### 8.2 DSH 插件限制
 
@@ -241,11 +241,29 @@ SourceTree 把 Git 的物件模型變成可以一直待著的工作視窗，而�
 
 上述是設計方向，不是現況截圖。這次已在 `lib/client.js` 落地第一輪重整，範圍如下：
 
-- **已落地**：全高 48px 頂列 + 228px 側欄 + 主畫布；側欄三視圖與常駐 refs 樹（含 filter、inline new-branch、Switch）；History 的 34px 圖列 + SVG 多線 graph（merge 空心節點）+ inspector + commit 搜尋；Working copy 的 Unstaged／Staged 分組、衝突置頂與 banner、整檔 Stage／Unstage／Mark resolved、雙行號 diff；commit dock 分三層（標題／已暫存數量 → 等高的 Summary／Description 欄 + 必填／選填標籤 → Amend／狀態提示／Commit 操作列），working tree 乾淨時整個 working copy 換成單一 clean stage（置中圖示、標題、說明與 Amend 入口），避免重複訊息與 disabled 欄位；Auth 唯讀頁；`Alt+1/2/3`、commit 箭頭鍵、`Ctrl/Cmd+Enter`；淺深色皆用 host token 混出的 surface／lane 色；版面以 **container queries** 跟隨 host sidebar／rightbar 後的工作台寬度（page 900／700／480；main 900／700／520）而唔係 viewport；History、Changes 切換時以 `hidden` 保留草稿與搜尋。
+- **已落地**：全高 48px 頂列 + 228px 側欄 + 主畫布；側欄三視圖與常駐 refs 樹（含 filter、inline new-branch、Switch）；History 的 34px 圖列 + SVG 多線 graph（merge 空心節點）+ inspector + commit 搜尋；Working copy 的 Unstaged／Staged 分組、衝突置頂與 banner、整檔 Stage／Unstage／Mark resolved、雙行號 diff；commit dock 分三層（標題／已暫存數量 → 等高的 Summary／Description 欄 + 必填／選填標籤 → Amend／狀態提示／Commit 操作列），working tree 乾淨時整個 working copy 換成單一 clean stage（置中圖示、標題、說明與 Amend 入口），避免重複訊息與 disabled 欄位；Auth 唯讀頁；**左側插件入口改為獨立 main-panel 設定頁**（HTTPS realm credential 清單／新增／更新／移除、scope 說明），同會話內 workbench 分開；`Alt+1/2/3`、commit 箭頭鍵、`Ctrl/Cmd+Enter`；淺深色皆用 host token 混出的 surface／lane 色；版面以 **container queries** 跟隨 host sidebar／rightbar 後的工作台寬度（page 900／700／480；main 900／700／520）而唔係 viewport；History、Changes 切換時以 `hidden` 保留草稿與搜尋。
 - **有意差異**：視圖標籤保留既有的 `History / Changes / Signatures & credentials`（未改成 `Working copy`）；commit composer 目前橫跨 Changes 全寬置底（不是只在右欄）；衝突保留在 Unstaged 群組最上方並加 banner（未拆成獨立 Conflicts 群組）；refs 的 Switch 按鈕常駐而不是只在 hover；ahead/behind 顯示在 Pull／Push 控制項的 badge 與 `aria-label`（不另放獨立 chip）；頂列用 `--dsw-alias-bg-layer-1`。這些是為了在 DSH 面板內保持鍵盤可達與清楚的 primary action 而做的取捨。
 - **狀態保留**：三個視圖會保持 mounted（非目前視圖以 `hidden` 收埋），所以 commit 草稿、搜尋字串與捲動位置在切換視圖時不會被清空；branch switch／commit／pull 造成 HEAD 改變時才會清 picked commit。
 - **尚未做／後續**：56px 圖示 rail 與 refs popover（窄版目前把側欄收成頂部 nav，refs 樹保留可捲動）；獨立底部 status bar；skeleton loading；Space 直接 stage 選取檔、Enter 跳到 inspector；dialog 內的 Retry；超多 lane 的 graph 水平捲動策略；完整 WCAG 對比量測（需要可登入畫面與視覺驗證）。
-- **安全邊界不變**：不新增 clone／repo manager／stash／merge／rebase／discard／force push／hunk staging；所有可見文案走 locale。
+- **安全邊界**：沒有 clone／repo manager／stash／merge／rebase／discard／force push／hunk staging；所有可見文案走 locale。新增嘅 realm 認證只存為 `dsh-git-tools/realm-<hash>` 嘅 DSH `grant` 記錄；RPC 只回傳 id／realm／username／hasSecret，秘密只喺 Host 對匹配 HTTPS remote 執行 fetch／pull／push 前讀取，經 child process env 傳畀一個按 host／protocol 核對嘅臨時 Git credential helper，唔會寫入 Git config／remote URL／repo。SSH remote 同冇記錄嘅 realm 沿用 Git 原本嘅 helper／SSH agent。
+
+## 11. 左側入口：獨立設定主頁（main panel）
+
+左側插件列表嘅 **Git workbench settings** 入口唔再顯示會話內嘅 workbench，而係一個 root-scoped main panel：
+
+- 頂列只用 app identity（GIT WORKBENCH · Settings · Remote credentials），冇 branch／Fetch／Pull／Push／repo 路徑；內容係置中 max-width 設定頁。
+- **Realm credentials** card：清單只顯示 realm、username、`Stored` badge，唔會顯示或預填秘密；每列有 Edit／Remove（Remove 用 ConfirmDialog 確認）。下面係 Add／Edit form：Realm host、Username、Token or password；edit 時 secret placeholder 提示留空保留，有 Show secret toggle。
+- **How it is used** card：三步說明 host 範圍、唔寫入 Git config、UI 只寫；底部 scope note 明確講「呢個 sidebar entry 係設定頁；History／Changes／Commit／Sync 仍然喺對話內嘅 workbench」。
+- 視覺沿用 workbench 嘅 token／圓角／1px hairline／accent，但係管理頁密度：section card、清晰的 form label、32px input／button、單一 filled primary「Save credential」，唔用會話內嘅 split-pane／diff／commit dock。
+- 窄版：page container ≤860px 時兩張 card 上下排；≤700px 時 form 欄位單欄、padding 收窄；全部維持鍵盤可達同 focus ring。
+
+### 憑證流動（安全模型）
+
+1. Client `credentialList`／`credentialSave`／`credentialDelete` 係全域 RPC，唔需要 Session；錯誤只係 structured code（`invalid-realm`、`invalid-secret`、`credentials-unavailable` 等）。
+2. Host 只接受 hostname／origin（可帶非預設 port），拒收含路徑、userinfo 或控制字元嘅 realm；以 SHA-256 前 20 個 hex 做 record id。
+3. `credentialForRealm` 只喺 network op 前讀取；`buildCredentialHelperEnv` 將 secret 放入 Git child env（唔放 command args），helper 只對 Git credential protocol 入面 protocol=https 而且 host 等於 realm 嘅 request 回覆；其他 host（包括 redirect）或者純 HTTP 乜都唔回。
+4. Fetch 按每個 remote 嘅 fetch URL 匹配；Pull 用 fetch URL；Push 用 push URL（`git remote get-url --push`）。SSH／local remote 完全唔會注入。
+5. Repository hooks 會 inherit 該 child env；因此只應對可信 repo 使用（README Safety 已註明）。
 
 ## 參考資料
 
