@@ -141,9 +141,9 @@ test('parseNameStatusZ handles status codes and rename paths', () => {
 })
 
 test('parseLog reads fields, decorations, and signature letters', () => {
-  const record = (sha, subject, sig, signer, refs) => [sha, sha.slice(0, 7), 'Ada', 'ada@example.com', '1700000000', subject, sig, signer, refs].join('\x00')
-  const text = record('a'.repeat(40), 'First', 'G', 'ada@example.com', 'HEAD -> main, tag: v1') + '\n'
-    + record('b'.repeat(40), 'Second', 'N', '', '') + '\n'
+  const record = (sha, subject, sig, signer, refs, parents = '') => [sha, sha.slice(0, 7), 'Ada', 'ada@example.com', '1700000000', subject, sig, signer, refs, parents].join('\x00')
+  const text = record('a'.repeat(40), 'First', 'G', 'ada@example.com', 'HEAD -> main, tag: v1', 'b'.repeat(40)) + '\n'
+    + record('b'.repeat(40), 'Second', 'N', '', '', '') + '\n'
   const parsed = parseLog(text)
   assert.equal(parsed.length, 2)
   assert.equal(parsed[0].hash, 'a'.repeat(40))
@@ -152,8 +152,10 @@ test('parseLog reads fields, decorations, and signature letters', () => {
   assert.equal(parsed[0].signature, 'G')
   assert.equal(parsed[0].signer, 'ada@example.com')
   assert.deepEqual(parsed[0].refs, ['HEAD -> main', 'tag: v1'])
+  assert.deepEqual(parsed[0].parents, ['b'.repeat(40)])
   assert.equal(parsed[1].signature, 'N')
   assert.deepEqual(parsed[1].refs, [])
+  assert.deepEqual(parsed[1].parents, [])
 })
 
 test('describeRemoteUrl keeps only protocol and host, stripping userinfo', () => {
@@ -412,12 +414,12 @@ test('readCommit keeps a multi-line message body without repeating the subject',
 })
 
 test('parseGraphLog keeps connector lines and commit graph prefixes intact', () => {
-  const record = (sha, subject, refs) => [
-    sha, sha.slice(0, 7), 'Ada', 'ada@example.com', '1700000000', subject, 'N', '', refs,
+  const record = (sha, subject, refs, parents = '') => [
+    sha, sha.slice(0, 7), 'Ada', 'ada@example.com', '1700000000', subject, 'N', '', refs, parents,
   ].join('\x00')
-  const text = '* \x00' + record('a'.repeat(40), 'tip', 'HEAD -> main') + '\n'
+  const text = '* \x00' + record('a'.repeat(40), 'tip', 'HEAD -> main', 'b'.repeat(40)) + '\n'
     + '|\\\n'
-    + '| * \x00' + record('b'.repeat(40), 'side', 'feature') + '\n'
+    + '| * \x00' + record('b'.repeat(40), 'side', 'feature', 'c'.repeat(40)) + '\n'
   const rows = parseGraphLog(text)
   assert.deepEqual(rows.map((row) => row.type), ['commit', 'line', 'commit'])
   assert.equal(rows[0].prefix, '* ')
@@ -427,6 +429,7 @@ test('parseGraphLog keeps connector lines and commit graph prefixes intact', () 
   assert.equal(rows[2].prefix, '| * ')
   assert.equal(rows[2].subject, 'side')
   assert.equal(rows[2].hash, 'b'.repeat(40))
+  assert.deepEqual(rows[0].parents, ['b'.repeat(40)])
 })
 
 test('buildSnapshot exposes all branches and tags plus a multi-lane graph', async (t) => {

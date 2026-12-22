@@ -234,13 +234,19 @@ test('client styles use only DSH theme tokens plus the frame clearance variable'
     '--dsw-alias-state-success-primary', '--dsw-alias-state-warn-primary',
     '--dsw-specific-sidebar-fill', '--dsh-frame-top-clearance', '--dsh-composer-height',
     '--gst-text-add', '--gst-text-del', '--gst-text-warn',
-    '--gst-surface-subtle', '--gst-surface-hover', '--gst-surface-selected', '--gst-border-strong',
+    '--gst-surface-subtle', '--gst-surface-hover', '--gst-surface-selected',
+    '--gst-border-strong', '--gst-border-soft', '--gst-border-input', '--gst-accent', '--gst-accent-soft',
+    '--gst-sidebar-bg', '--gst-graph-w', '--gst-lane-',
+    '--gst-lane-0', '--gst-lane-1', '--gst-lane-2', '--gst-lane-3', '--gst-lane-4', '--gst-lane-5',
   ])
   const used = new Set([...source.matchAll(/var\((--[A-Za-z0-9-]+)/g)].map((match) => match[1]))
   for (const name of used) assert.ok(allowed.has(name), 'unexpected CSS variable: ' + name)
   assert.equal(/\b(?:document\.body|innerHTML|dangerouslySetInnerHTML)\b/.test(source), false)
   assert.equal(/\b#[0-9a-fA-F]{3,8}\b/.test(source), false)
   assert.match(source, /\.gst-page button:focus-visible/)
+  assert.match(source, /@container gst-main \(max-width: 900px\)/)
+  assert.match(source, /@container gst-page \(max-width: 900px\)/)
+  assert.equal(/@media \(max-width:/.test(source), false)
 })
 
 function flattenTree(node, output = []) {
@@ -254,46 +260,228 @@ function flattenTree(node, output = []) {
   return output
 }
 
-test('HistoryPanel builds graph rows and the branches & tags panel without crashing', () => {
+function makeHistoryCommits() {
+  const a = 'a'.repeat(40)
+  const b = 'b'.repeat(40)
+  const c = 'c'.repeat(40)
+  const d = 'd'.repeat(40)
+  return [
+    {
+      hash: a, shortHash: 'aaaaaaa', authorName: 'Ada', authorEmail: 'ada@example.com',
+      authoredAt: 1700000000, subject: 'Merge feature', signature: 'N', signer: '',
+      refs: ['HEAD -> main', 'tag: v1.0'], parents: [b, c],
+    },
+    {
+      hash: b, shortHash: 'bbbbbbb', authorName: 'Ada', authorEmail: 'ada@example.com',
+      authoredAt: 1699999000, subject: 'Feature work', signature: 'G', signer: 'ada@example.com',
+      refs: ['feature'], parents: [d],
+    },
+    {
+      hash: c, shortHash: 'ccccccc', authorName: 'Bob', authorEmail: 'bob@example.com',
+      authoredAt: 1699998000, subject: 'Main work', signature: 'N', signer: '',
+      refs: [], parents: [d],
+    },
+    {
+      hash: d, shortHash: 'ddddddd', authorName: 'Ada', authorEmail: 'ada@example.com',
+      authoredAt: 1699997000, subject: 'Initial', signature: 'N', signer: '',
+      refs: [], parents: [],
+    },
+  ]
+}
+
+test('buildGraphLayout keeps merge lanes stable and CommitGraph draws nodes and edges', () => {
   const { plugin } = loadBundle(fakeReact())
-  const t = (key, params) => interpolate(plugin.__dicts.en[key] ?? key, params)
-  const hash = 'a'.repeat(40)
-  const commit = {
-    hash, shortHash: 'aaaaaaa', authorName: 'Ada', authoredAt: 1700000000,
-    subject: 'Initial', signature: 'N', signer: '', refs: ['HEAD -> main'],
-  }
+  const commits = makeHistoryCommits()
+  const layout = plugin.__test.buildGraphLayout(commits)
+  assert.equal(layout.rows.length, 4)
+  assert.equal(layout.rows[0].lane, 0)
+  assert.equal(layout.rows[0].isMerge, true)
+  assert.equal(layout.rows[1].lane, 0)
+  assert.equal(layout.rows[2].lane, 1)
+  assert.equal(layout.rows[3].lane, 0)
+  assert.equal(layout.laneCount, 2)
+  assert.ok(layout.graphWidth >= 44)
+  assert.ok(layout.rows[0].edges.length >= 2)
+  const svgNodes = flattenTree(plugin.__test.CommitGraph({ row: layout.rows[0], selected: true }))
+  assert.ok(svgNodes.some((node) => node.type === 'svg'))
+  assert.ok(svgNodes.filter((node) => node.type === 'path').length >= 2)
+  assert.equal(svgNodes.filter((node) => node.type === 'circle').length, 2)
+  assert.deepEqual(
+    plugin.__test.filterCommits(commits, 'FEATURE').map((commit) => commit.shortHash),
+    ['aaaaaaa', 'bbbbbbb'],
+  )
+  assert.deepEqual(plugin.__test.filterCommits(commits, 'bob').map((commit) => commit.shortHash), ['ccccccc'])
+  assert.deepEqual(plugin.__test.filterCommits(commits, ''), commits)
+  assert.deepEqual(plugin.__test.filterCommits(commits, 'no-such-match'), [])
+})
+
+test('HistoryPanel renders the graph-first commit table and a commit inspector', () => {
+  const { plugin } = loadBundle(fakeReact())
+  const t = makeT(plugin)
+  const commits = makeHistoryCommits()
   const snapshot = {
-    state: 'ok', sessionId: 's1', cwd: '/Users/someone/work/demo', commitTotal: 1,
-    commits: [commit],
-    graphRows: [
-      { type: 'commit', prefix: '* ', ...commit },
-      { type: 'line', prefix: '|\\' },
-    ],
+    state: 'ok', sessionId: 's1', cwd: '/Users/someone/work/demo', commitTotal: 4,
+    commits,
+    changes: { counts: { staged: 0, modified: 0, untracked: 0, conflicts: 0 }, total: 0 },
+    auth: { remotes: [] },
     refs: {
-      branches: [{ name: 'main', hash, current: true }],
-      remotes: [],
-      tags: [{ name: 'v1.0', hash, subject: 'one' }],
-      total: 2,
-      truncated: false,
+      branches: [{ name: 'main', hash: commits[0].hash, current: true }],
+      remotes: [], tags: [{ name: 'v1.0', hash: commits[0].hash }],
+      total: 2, truncated: false,
     },
   }
-  const tree = plugin.__test.HistoryPanel({ t, sessionId: 's1', snapshot })
+  const tree = plugin.__test.HistoryPanel({
+    t, sessionId: 's1', snapshot, selectedHash: commits[2].hash, onSelectHash() {},
+    onBranchFromCommit() {}, branchBusy: null,
+  })
   const nodes = flattenTree(tree)
-  assert.ok(nodes.some((node) => node.type === plugin.__test.RefsPanel))
-  assert.ok(nodes.some((node) => node.type === plugin.__test.GraphPrefix && node.props.text === '* '))
+  const rows = nodes.filter((node) => node.type === 'button' && String(node.props.className).split(' ').includes('gst-commitRow'))
+  assert.equal(rows.length, 4)
+  assert.equal(rows.filter((row) => row.props['aria-pressed'] === true).length, 1)
+  assert.equal(rows.find((row) => row.props['aria-pressed'] === true).props.title.startsWith(commits[2].hash), true)
+  assert.equal(nodes.filter((node) => node.type === plugin.__test.CommitGraph).length, 4)
+  assert.ok(nodes.some((node) => node.type === 'aside' && node.props['aria-label'] === t('history.detail')))
+  assert.ok(nodes.some((node) => node.type === 'code' && node.props.className === 'gst-colHash' && node.children.includes('aaaaaaa')))
+  const refChips = flattenTree(plugin.__test.CommitRefChips({ t, refs: commits[0].refs }))
+  const chipText = nodeText(refChips)
+  assert.match(chipText, /main/)
+  assert.match(chipText, /v1\.0/)
+})
 
-  const graphNodes = flattenTree(plugin.__test.GraphPrefix({ text: '* ', tone: 'ok' }))
-  assert.ok(graphNodes.some((node) => typeof node.props?.className === 'string'
-    && node.props.className.includes('gst-graphStar')))
-
-  const refsNodes = flattenTree(plugin.__test.RefsPanel({
-    t, refs: snapshot.refs, selectedHash: hash, onPick() {},
-  }))
-  const refsText = refsNodes.flatMap((node) => node.children ?? [])
-    .filter((child) => typeof child === 'string').join('\n')
-  assert.match(refsText, /main/)
+test('WorkspaceSidebar drives view navigation and renders the persistent refs tree', () => {
+  const { plugin } = loadBundle(fakeReact())
+  const t = makeT(plugin)
+  const commits = makeHistoryCommits()
+  const data = {
+    state: 'ok', sessionId: 's1',
+    commits, commitTotal: 4,
+    changes: { total: 2, counts: { staged: 0, modified: 2, untracked: 0, conflicts: 0 } },
+    refs: {
+      branches: [{ name: 'main', hash: commits[0].hash, current: true }, { name: 'feature', hash: commits[1].hash, current: false }],
+      remotes: [], tags: [{ name: 'v1.0', hash: commits[0].hash }], total: 3, truncated: false,
+    },
+  }
+  const tree = plugin.__test.WorkspaceSidebar({
+    t, data, view: 'changes', setView() {}, selectedHash: commits[0].hash,
+    onPickCommit() {}, onNewBranch() {}, onSwitchBranch() {},
+    branchBusy: null, branchForm: null, branchError: null, dirty: false,
+    onBranchNameChange() {}, onSubmitBranch() {}, onCancelBranch() {}, onDismissBranchError() {},
+  })
+  const nodes = flattenTree(tree)
+  const nav = nodes.filter((node) => node.type === 'button' && String(node.props.className).includes('gst-viewNavItem'))
+  assert.equal(nav.length, 3)
+  assert.match(nodeText(nav.find((node) => node.props['aria-current'] === 'page')), /Changes/)
+  const refsNode = nodes.find((node) => node.type === plugin.__test.RefsPanel)
+  assert.ok(refsNode)
+  const refsTree = plugin.__test.RefsPanel(refsNode.props)
+  const refsText = nodeText(refsTree)
+  assert.match(refsText, /feature/)
   assert.match(refsText, /v1\.0/)
-  assert.match(refsText, /Branches & tags/)
+})
+
+test('app bar, auth view, and the initial page state render without crashing', () => {
+  const { plugin } = loadBundle(fakeReact())
+  const t = makeT(plugin)
+  const commits = makeHistoryCommits()
+  const data = {
+    state: 'ok',
+    sessionId: 's1',
+    cwd: '/Users/someone/work/demo',
+    repo: { name: 'demo', root: '/Users/someone/work/demo' },
+    head: { branch: 'main', detached: false, unborn: false, oid: commits[0].hash },
+    upstream: { name: 'origin/main', ahead: 1, behind: 2 },
+    commits,
+    commitTotal: 4,
+    changes: { total: 2, counts: { staged: 1, modified: 1, untracked: 0, conflicts: 0 } },
+    auth: {
+      credentialHelpers: [{ scope: 'global', value: 'manager' }],
+      remotes: [{ name: 'origin', protocol: 'https', host: 'example.com' }],
+      signing: { commitGpgSign: false, format: 'openpgp', signingKeyConfigured: false, allowedSignersConfigured: false },
+      unknown: { helpers: false, remotes: false, signing: false },
+    },
+    refs: { branches: [{ name: 'main', hash: commits[0].hash, current: true }], remotes: [], tags: [], total: 1, truncated: false },
+  }
+  const headerNodes = flattenTree(plugin.__test.PageHeader({
+    t,
+    sessionId: 's1',
+    data,
+    busy: false,
+    canRefresh: true,
+    onRefresh() {},
+    onChanged() {},
+    onFeedback() {},
+    workspace: { title: 'Demo workspace', path: '/Users/someone/work/demo' },
+    claimMutation() { return true },
+    releaseMutation() {},
+  }))
+  assert.ok(headerNodes.some((node) => node.type === 'header' && node.props.className === 'gst-appbar'))
+  const headerText = nodeText(headerNodes.find((node) => node.type === 'header'))
+  assert.match(headerText, /Demo workspace/)
+  assert.match(headerText, /demo/)
+  assert.ok(headerNodes.some((node) => node.props?.className === 'gst-chip'))
+
+  const authNodes = flattenTree(plugin.__test.AuthPanel({ t, snapshot: data }))
+  assert.ok(authNodes.some((node) => node.type === 'section' && node.props.className.includes('gst-authView')))
+  assert.ok(authNodes.some((node) => node.props?.className === 'gst-authGrid'))
+  assert.match(nodeText(authNodes.find((node) => node.props?.className === 'gst-authGrid')), /manager/)
+
+  const pageNodes = flattenTree(plugin.__test.GitWorkbenchPage({ t, sessionId: 's1' }))
+  assert.ok(pageNodes.some((node) => node.props?.className === 'gst-stateArea'))
+  assert.ok(pageNodes.some((node) => node.type === plugin.__test.PageHeader))
+})
+
+test('GitWorkbenchPage keeps all three work areas mounted and switches with hidden slots', () => {
+  const base = fakeReact()
+  let index = 0
+  const commits = makeHistoryCommits()
+  const data = {
+    state: 'ok',
+    sessionId: 's1',
+    fetchedAt: 100,
+    cwd: '/Users/someone/work/demo',
+    repo: { name: 'demo', root: '/Users/someone/work/demo' },
+    head: { branch: 'main', detached: false, unborn: false, oid: commits[0].hash },
+    upstream: { name: 'origin/main', ahead: 1, behind: 0 },
+    commits,
+    commitTotal: 4,
+    changes: {
+      counts: { staged: 1, modified: 1, untracked: 0, conflicts: 0 },
+      total: 2,
+      truncated: false,
+      files: [
+        { path: 'a.txt', origPath: null, x: '.', y: 'M', staged: false, unstaged: true, untracked: false, conflict: false, additions: 1, deletions: 0, binary: false },
+        { path: 'b.txt', origPath: null, x: 'A', y: '.', staged: true, unstaged: false, untracked: false, conflict: false, additions: 1, deletions: 0, binary: false },
+      ],
+    },
+    auth: {
+      credentialHelpers: [], remotes: [{ name: 'origin', protocol: 'https', host: 'example.com' }],
+      signing: { commitGpgSign: false, format: 'openpgp', signingKeyConfigured: false, allowedSignersConfigured: false },
+      unknown: { helpers: false, remotes: false, signing: false },
+    },
+    refs: { branches: [{ name: 'main', hash: commits[0].hash, current: true }], remotes: [], tags: [], total: 1, truncated: false },
+  }
+  const initial = [data, false, null, 0, 'changes', false, null, null, null, null, null, null]
+  const react = {
+    ...base,
+    useState(initialValue) {
+      const value = index < initial.length ? initial[index] : initialValue
+      index += 1
+      return [typeof value === 'function' ? value() : value, () => {}]
+    },
+  }
+  const { plugin } = loadBundle(react)
+  const t = makeT(plugin)
+  const tree = plugin.__test.GitWorkbenchPage({ t, sessionId: 's1' })
+  const nodes = flattenTree(tree)
+  const workspace = nodes.find((node) => node.props?.className === 'gst-workspace')
+  assert.ok(workspace)
+  assert.ok(nodes.some((node) => node.type === plugin.__test.WorkspaceSidebar))
+  assert.equal(nodes.filter((node) => node.props?.className === 'gst-viewSlot').length, 3)
+  assert.equal(nodes.filter((node) => node.props?.className === 'gst-viewSlot' && node.props.hidden === false).length, 1)
+  assert.equal(nodes.some((node) => node.type === plugin.__test.ChangesPanel), true)
+  assert.equal(nodes.some((node) => node.type === plugin.__test.HistoryPanel), true)
+  assert.equal(nodes.some((node) => node.type === plugin.__test.AuthPanel), true)
+  assert.equal(nodes.some((node) => node.props?.className === 'gst-historyView'), false)
 })
 
 function nodeText(node) {
@@ -335,6 +523,81 @@ test('change grouping, stageability, commit labels, and messages handle partial 
   assert.equal(helper.branchNameOf(t, { branch: 'main', detached: false }), 'main')
   assert.equal(helper.branchNameOf(t, { branch: null, detached: true }), t('branch.detached'))
   assert.equal(helper.branchNameOf(t, { branch: null, detached: false, unborn: true }), t('branch.unborn'))
+  assert.deepEqual(helper.splitFilePath('src/ui/client.js'), { dir: 'src/ui/', name: 'client.js' })
+  assert.deepEqual(helper.splitFilePath('README.md'), { dir: '', name: 'README.md' })
+  assert.deepEqual(helper.refChipOf('HEAD -> main'), { label: 'main', kind: 'head' })
+  assert.deepEqual(helper.refChipOf('tag: v1.0'), { label: 'v1.0', kind: 'tag' })
+  assert.deepEqual(helper.refChipOf('origin/main'), { label: 'origin/main', kind: 'ref' })
+})
+
+test('parseDiffLines assigns dual line numbers and resets at each hunk', () => {
+  const { plugin } = loadBundle(fakeReact())
+  const lines = plugin.__test.parseDiffLines([
+    'diff --git a/a.txt b/a.txt',
+    'index 111..222 100644',
+    '--- a/a.txt',
+    '+++ b/a.txt',
+    '@@ -10,3 +10,4 @@',
+    ' context',
+    '-old',
+    '+new',
+    '+more',
+    '\\ No newline at end of file',
+  ].join('\n') + '\n')
+  assert.equal(lines.find((line) => line.kind === 'file').oldNo, null)
+  const ctx = lines.find((line) => line.text === ' context')
+  assert.equal(ctx.oldNo, 10)
+  assert.equal(ctx.newNo, 10)
+  const del = lines.find((line) => line.text === '-old')
+  assert.equal(del.oldNo, 11)
+  assert.equal(del.newNo, null)
+  const add = lines.find((line) => line.text === '+new')
+  assert.equal(add.oldNo, null)
+  assert.equal(add.newNo, 11)
+  const more = lines.find((line) => line.text === '+more')
+  assert.equal(more.newNo, 12)
+})
+
+test('parseDiffLines understands combined conflict diffs and content that looks like a header', () => {
+  const { plugin } = loadBundle(fakeReact())
+  const lines = plugin.__test.parseDiffLines([
+    'diff --cc conflict.txt',
+    'index 111,222..333',
+    '--- a/conflict.txt',
+    '+++ b/conflict.txt',
+    '@@@ -1,1 -1,1 +1,5 @@@ function foo-123',
+    '++<<<<<<< HEAD',
+    ' +main',
+    '++=======',
+    '+ side',
+    '  common',
+    '--removed',
+    '++>>>>>>> side',
+  ].join('\n') + '\n')
+  assert.equal(lines[0].kind, 'meta')
+  assert.equal(lines[2].kind, 'file')
+  assert.equal(lines[3].kind, 'file')
+  assert.equal(lines[4].kind, 'hunk')
+  assert.equal(lines[5].kind, 'add')
+  assert.equal(lines[6].kind, 'add')
+  assert.equal(lines[8].kind, 'add')
+  assert.equal(lines[9].kind, 'ctx')
+  assert.equal(lines[10].kind, 'del')
+  assert.equal(lines[11].kind, 'add')
+  assert.equal(lines[6].newNo, 2)
+  assert.equal(lines[9].newNo, 5)
+  assert.equal(lines[10].newNo, null)
+
+  const unified = plugin.__test.parseDiffLines([
+    'diff --git a/f b/f',
+    '--- a/f',
+    '+++ b/f',
+    '@@ -1,1 +1,2 @@',
+    '+++ content pretending to be a header',
+  ].join('\n') + '\n')
+  assert.equal(unified[4].kind, 'add')
+  assert.equal(unified[4].newNo, 1)
+  assert.equal(unified[4].text, '+++ content pretending to be a header')
 })
 
 test('ChangesPanel renders the commit composer, grouped files, and per-file stage controls', () => {
@@ -367,7 +630,7 @@ test('ChangesPanel renders the commit composer, grouped files, and per-file stag
   const nodes = flattenTree(tree)
   assert.ok(nodes.some((node) => node.type === 'form' && String(node.props.className).includes('gst-composer')))
   assert.equal(nodes.filter((node) => node.type === 'section'
-    && String(node.props?.className).split(' ').includes('gst-changeGroup')).length, 2)
+    && String(node.props?.className).split(' ').includes('gst-fileGroup')).length, 2)
   const submit = nodes.find((node) => node.type === 'button' && node.props.type === 'submit')
   assert.ok(submit)
   assert.equal(submit.props.disabled, true)
