@@ -237,6 +237,7 @@ test('client styles use only DSH theme tokens plus the frame clearance variable'
     '--dsw-alias-state-success-primary', '--dsw-alias-state-warn-primary',
     '--dsw-specific-sidebar-fill', '--dsh-frame-top-clearance', '--dsh-composer-height',
     '--gst-text-add', '--gst-text-del', '--gst-text-warn',
+    '--gst-attention', '--gst-attention-text', '--gst-attention-soft', '--gst-attention-border',
     '--gst-surface-subtle', '--gst-surface-hover', '--gst-surface-selected',
     '--gst-border-strong', '--gst-border-soft', '--gst-border-input', '--gst-accent', '--gst-accent-soft',
     '--gst-sidebar-bg', '--gst-graph-w', '--gst-lane-',
@@ -256,6 +257,9 @@ test('client styles use only DSH theme tokens plus the frame clearance variable'
   assert.match(source, /\.gst-dockFields \.gst-input \{[^}]*height: 52px;[^}]*font-size: 12px;/)
   assert.match(source, /\.gst-dockFields \.gst-textarea \{[^}]*height: 52px;/)
   assert.match(source, /\.gst-composerSubmit\.gst-commitBtn \{[^}]*min-width: 148px;[^}]*height: 32px;/)
+  assert.match(source, /@keyframes gst-pulse/)
+  assert.match(source, /prefers-reduced-motion: reduce[^}]*gst-pendingDot\.is-pulsing/)
+  assert.match(source, /\.gst-viewNavCount\.is-attention \{[^}]*color: var\(--gst-attention-text\)/)
 })
 
 function flattenTree(node, output = []) {
@@ -379,13 +383,73 @@ test('WorkspaceSidebar drives view navigation and renders the persistent refs tr
   const nodes = flattenTree(tree)
   const nav = nodes.filter((node) => node.type === 'button' && String(node.props.className).includes('gst-viewNavItem'))
   assert.equal(nav.length, 3)
-  assert.match(nodeText(nav.find((node) => node.props['aria-current'] === 'page')), /Changes/)
+  const activeNav = nav.find((node) => node.props['aria-current'] === 'page')
+  assert.match(nodeText(activeNav), /Changes/)
+  assert.ok(activeNav.props.className.split(' ').includes('has-attention'))
+  assert.equal(activeNav.props['aria-label'], t('attention.navPending', { count: 2 }))
+  const activeNavNodes = flattenTree(activeNav)
+  const activeCount = activeNavNodes.find((node) => String(node.props?.className).includes('gst-viewNavCount'))
+  assert.equal(nodeText(activeCount), '2')
+  assert.ok(activeCount.props.className.includes('is-attention'))
+  assert.equal(activeNavNodes.some((node) => String(node.props?.className).includes('gst-viewNavPulse')), false)
+  const sidebarProps = {
+    t, data, view: 'history', setView() {}, selectedHash: commits[0].hash,
+    onPickCommit() {}, onNewBranch() {}, onSwitchBranch() {},
+    branchBusy: null, branchForm: null, branchError: null, dirty: false,
+    onBranchNameChange() {}, onSubmitBranch() {}, onCancelBranch() {}, onDismissBranchError() {},
+  }
+  const historyNav = flattenTree(plugin.__test.WorkspaceSidebar(sidebarProps))
+    .filter((node) => node.type === 'button' && String(node.props.className).includes('gst-viewNavItem'))
+  const changesNav = historyNav.find((node) => nodeText(node).includes('Changes'))
+  const changesPulse = flattenTree(changesNav).find((node) => String(node.props?.className).includes('gst-viewNavPulse'))
+  assert.ok(changesPulse)
+  assert.ok(changesPulse.props.className.includes('is-pulsing'))
+  const conflictData = {
+    ...data,
+    changes: { total: 3, counts: { staged: 0, modified: 2, untracked: 0, conflicts: 1 } },
+  }
+  const conflictNav = flattenTree(plugin.__test.WorkspaceSidebar({ ...sidebarProps, data: conflictData }))
+    .filter((node) => node.type === 'button' && String(node.props.className).includes('gst-viewNavItem'))
+    .find((node) => nodeText(node).includes('Changes'))
+  assert.ok(conflictNav.props.className.includes('has-conflict'))
+  assert.equal(conflictNav.props['aria-label'], t('attention.navConflict', { count: 3, conflicts: 1 }))
+  assert.ok(flattenTree(conflictNav).some((node) => String(node.props?.className).includes('gst-viewNavCount')
+    && node.props.className.includes('is-conflict')))
   const refsNode = nodes.find((node) => node.type === plugin.__test.RefsPanel)
   assert.ok(refsNode)
   const refsTree = plugin.__test.RefsPanel(refsNode.props)
   const refsText = nodeText(refsTree)
   assert.match(refsText, /feature/)
   assert.match(refsText, /v1\.0/)
+})
+
+test('PendingChangesBar points at uncommitted work and escalates conflicts', () => {
+  const { plugin } = loadBundle(fakeReact())
+  const t = makeT(plugin)
+  assert.equal(plugin.__test.PendingChangesBar({ t, count: 0, conflicts: 0, onReview() {} }), null)
+  let reviewed = 0
+  const normalTree = plugin.__test.PendingChangesBar({ t, count: 2, conflicts: 0, onReview: () => { reviewed += 1 } })
+  const normal = flattenTree(normalTree)
+  const bar = normal.find((node) => node.props?.className === 'gst-pendingBar')
+  assert.ok(bar)
+  assert.equal(bar.props.role, undefined)
+  const statusText = normal.find((node) => node.props?.className === 'gst-pendingText')
+  assert.ok(statusText)
+  assert.equal(statusText.props.role, 'status')
+  assert.ok(normal.some((node) => String(node.props?.className).includes('gst-pendingDot')
+    && node.props.className.includes('is-pulsing')))
+  assert.match(nodeText(bar), new RegExp(t('attention.banner', { count: 2 })))
+  const review = normal.find((node) => node.type === 'button' && nodeText(node) === t('attention.review'))
+  assert.ok(review)
+  review.props.onClick()
+  assert.equal(reviewed, 1)
+
+  const urgentTree = plugin.__test.PendingChangesBar({ t, count: 3, conflicts: 1, onReview() {} })
+  const urgent = flattenTree(urgentTree)
+  assert.ok(urgent.some((node) => String(node.props?.className).includes('gst-pendingBar')
+    && node.props.className.includes('is-conflict')))
+  assert.match(nodeText(urgent.find((node) => String(node.props?.className).includes('gst-pendingBar'))),
+    new RegExp(t('attention.bannerConflict', { count: 1 })))
 })
 
 test('app bar, auth view, and the initial page state render without crashing', () => {
@@ -766,6 +830,20 @@ test('ChangesPanel renders the commit composer, grouped files, and per-file stag
   assert.ok(nodes.some((node) => node.type === 'form' && String(node.props.className).includes('gst-composer')))
   assert.equal(nodes.filter((node) => node.type === 'section'
     && String(node.props?.className).split(' ').includes('gst-fileGroup')).length, 2)
+  const summary = nodes.find((node) => node.props?.className === 'gst-changeSummary')
+  assert.ok(summary)
+  const statusPills = flattenTree(summary).filter((node) => String(node.props?.className).includes('gst-statusPill'))
+  assert.equal(statusPills.length, 2)
+  assert.ok(statusPills.some((pill) => pill.props.className.includes('is-attention')
+    && nodeText(pill).includes('2 unstaged')))
+  assert.ok(statusPills.some((pill) => pill.props.className.includes('is-staged')
+    && nodeText(pill).includes('1 staged')))
+  const attentionGroupCount = nodes.find((node) => String(node.props?.className).includes('gst-count-attention'))
+  assert.ok(attentionGroupCount)
+  assert.equal(nodeText(attentionGroupCount), '2')
+  const stagedGroupCount = nodes.find((node) => String(node.props?.className).includes('gst-count-staged'))
+  assert.ok(stagedGroupCount)
+  assert.equal(nodeText(stagedGroupCount), '1')
   const submit = nodes.find((node) => node.type === 'button' && node.props.type === 'submit')
   assert.ok(submit)
   assert.equal(submit.props.disabled, true)
@@ -859,6 +937,15 @@ test('ChangesPanel pauses bulk actions and commit while conflicts remain, and la
   })
   const nodes = flattenTree(tree)
   const fullText = nodeText(tree)
+  const conflictPill = nodes.find((node) => String(node.props?.className).includes('gst-statusPill')
+    && node.props.className.includes('is-conflict'))
+  assert.ok(conflictPill)
+  assert.match(nodeText(conflictPill), /Conflicts/)
+  assert.equal(nodes.some((node) => String(node.props?.className).includes('gst-statusPill')
+    && node.props.className.includes('is-attention')), false)
+  const conflictGroupCount = nodes.find((node) => String(node.props?.className).includes('gst-count-conflict'))
+  assert.ok(conflictGroupCount)
+  assert.equal(nodeText(conflictGroupCount), '1')
   assert.ok(fullText.includes(t('commit.conflictsHint')))
   assert.ok(fullText.includes(t('changes.conflictBulkHint')))
   assert.ok(fullText.includes(t('changes.resolve')))

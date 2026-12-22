@@ -55,6 +55,14 @@ scrolling panes.
   workbench.
 - `Alt+1` / `Alt+2` / `Alt+3` switch views; `Ctrl/Cmd+Enter` commits from the
   composer; `↑` / `↓` / `Home` / `End` move through the commit list.
+- **Attention cues** — pending work is no longer visually silent. While there
+  are changes, the sidebar **Changes** entry carries an amber count and a
+  pulsing dot whenever you are in another view; History and Signatures &
+  credentials show a compact **Uncommitted changes** bar with a **Review
+  changes** button. Conflicts escalate the same cues to red. Inside Changes,
+  the view bar shows colour-coded conflict / unstaged / staged pills and the
+  group count badges use the same hierarchy. The pulse is disabled under
+  `prefers-reduced-motion`.
 
 For the reference analysis (SourceTree's information architecture, SourceGit's
 open-source workbench shell, Git Extensions' density) and the design blueprint,
@@ -292,6 +300,7 @@ Client bundle. They create temporary repositories and clean up after themselves.
 - **同步**：Fetch 會取得遠端更新並 prune 失效的遠端追蹤 refs，且使用只寫入 `refs/remotes/<remote>/*` 的明確 refspec，不讓儲存庫的 fetch 設定移動或刪除本機分支；Pull 只允許快進，分支已分岔時會回報，不會建立 merge 或 rebase；Push 只有在介面中明確確認後，才會把目前分支送到設定的上游分支，對話框會列出分支、上游與領先的 commit 數（沒有領先時會說明）；確認會綁定當下的分支、上游與 `HEAD`，若送出前儲存庫有變動會拒絕並要求重新確認。Pull 與 Push 需要已切換到本機分支並設定上游分支。沒有強制推送，也不能自訂 refspec；Push 會停用 follow-tags、submodule recursion、mirror 與強制更新，避免設定令額外 refs 被發佈。
 - **簽章與認證**：最近 commit 的簽章驗證狀態、實際生效的簽章設定、`credential.helper` 名稱，以及遠端名稱、協定與主機（移除 URL 中的使用者資訊）。helper 的參數與 inline `!command` 不會顯示，只顯示執行檔名稱。工作台本身唔會讀取 credential helper 儲存區或 OS keychain，亦唔會顯示 token 或私鑰。
 - **左側 → Git 工作台設定**：獨立 main-panel 設定頁，唔係會話內工作台嘅副本。可新增／更新／移除 HTTPS realm 認證（realm 主機、使用者名稱、token 或密碼）；清單只顯示 realm、使用者名稱與 Stored 狀態，秘密只寫、唔會列出或預填。設定頁亦會講明 credential 只會用於匹配 host 嘅 HTTPS fetch／pull／push，SSH 遠端同冇記錄嘅 realm 沿用原有 Git credential helper。
+- **注意力提示**：有未提交改動時，側欄 **Changes** 會顯示琥珀色數量，唔喺 Changes 視圖時再加一個緩慢脈動圓點；History 與 Signatures & credentials 會顯示精簡嘅 **未提交改動** bar 同 **查看改動** 按鈕。有衝突時提示升級成紅色；進入 Changes 後，view bar 用彩色 pill 顯示衝突／未暫存／已暫存數量，group count badge 亦沿用同一層級。`prefers-reduced-motion` 下停用脈動動畫。
 
 ### 會更動儲存庫的動作
 
