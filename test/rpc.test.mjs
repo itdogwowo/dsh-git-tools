@@ -211,7 +211,7 @@ test('commit, commitDiff, and worktreeDiff RPCs round-trip the snapshot data', a
   const snapshot = await callRpc(ctx, { op: 'snapshot', sessionId: 'session-test' })
   const hash = snapshot.json.value.commits[0].hash
 
-  const commit = await callRpc(ctx, { op: 'commit', sessionId: 'session-test', hash })
+  const commit = await callRpc(ctx, { op: 'commitDetail', sessionId: 'session-test', hash })
   assert.equal(commit.json.ok, true)
   assert.equal(commit.json.value.hash, hash)
   assert.equal(commit.json.value.files[0].path, 'a.txt')
@@ -241,7 +241,7 @@ test('unknown Sessions and invalid operations return structured failures', async
   assert.equal(badSessionShape.json.ok, false)
   assert.equal(badSessionShape.json.error.code, 'bad-input')
 
-  const badHash = await callRpc(ctx, { op: 'commit', sessionId: 'session-test', hash: 'zzzz' })
+  const badHash = await callRpc(ctx, { op: 'commitDetail', sessionId: 'session-test', hash: 'zzzz' })
   assert.equal(badHash.json.ok, false)
   assert.equal(badHash.json.error.code, 'bad-input')
 })

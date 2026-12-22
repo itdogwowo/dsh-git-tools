@@ -141,9 +141,9 @@ test('parseNameStatusZ handles status codes and rename paths', () => {
 })
 
 test('parseLog reads fields, decorations, and signature letters', () => {
-  const record = (sha, subject, sig, signer, refs) => [sha, sha.slice(0, 7), 'Ada', 'ada@example.com', '1700000000', subject, sig, signer, refs].join('\x1f')
-  const text = record('a'.repeat(40), 'First', 'G', 'ada@example.com', 'HEAD -> main, tag: v1') + '\x1e\n'
-    + record('b'.repeat(40), 'Second', 'N', '', '') + '\x1e\n'
+  const record = (sha, subject, sig, signer, refs) => [sha, sha.slice(0, 7), 'Ada', 'ada@example.com', '1700000000', subject, sig, signer, refs].join('\x00')
+  const text = record('a'.repeat(40), 'First', 'G', 'ada@example.com', 'HEAD -> main, tag: v1') + '\n'
+    + record('b'.repeat(40), 'Second', 'N', '', '') + '\n'
   const parsed = parseLog(text)
   assert.equal(parsed.length, 2)
   assert.equal(parsed[0].hash, 'a'.repeat(40))
@@ -280,17 +280,20 @@ test('snapshot reads signing/helper configuration without exposing key values', 
   await git(root, ['config', 'gpg.format', 'ssh'])
   await git(root, ['config', 'user.signingkey', '/definitely/not/a/real/signing-key'])
   await git(root, ['config', 'gpg.ssh.allowedSignersFile', '/definitely/not/a/real/allowed-signers'])
-  await git(root, ['config', 'credential.helper', 'cache --timeout=300'])
+  await git(root, ['config', 'credential.helper', 'store --file=/definitely/not/a/real/credential-store'])
+  await git(root, ['config', '--add', 'credential.helper', '!f() { echo token=ghp_SECRETVALUE; }; f'])
 
   const snapshot = await buildSnapshot(root)
   assert.equal(snapshot.auth.signing.commitGpgSign, true)
   assert.equal(snapshot.auth.signing.format, 'ssh')
   assert.equal(snapshot.auth.signing.signingKeyConfigured, true)
   assert.equal(snapshot.auth.signing.allowedSignersConfigured, true)
-  assert.ok(snapshot.auth.credentialHelpers.some((entry) => entry.value === 'cache --timeout=300'))
+  assert.deepEqual(snapshot.auth.credentialHelpers.map((entry) => entry.value), ['store', '(inline shell helper)'])
   const json = JSON.stringify(snapshot)
   assert.equal(json.includes('/definitely/not/a/real'), false)
-  assert.equal(json.includes('cache --timeout=300'), true)
+  assert.equal(json.includes('credential-store'), false)
+  assert.equal(json.includes('ghp_SECRETVALUE'), false)
+  assert.equal(json.includes('--timeout'), false)
 })
 
 test('readCommit returns metadata, file stats, and a signature object', async (t) => {
@@ -411,10 +414,10 @@ test('readCommit keeps a multi-line message body without repeating the subject',
 test('parseGraphLog keeps connector lines and commit graph prefixes intact', () => {
   const record = (sha, subject, refs) => [
     sha, sha.slice(0, 7), 'Ada', 'ada@example.com', '1700000000', subject, 'N', '', refs,
-  ].join('\x1f')
-  const text = '* \x1f' + record('a'.repeat(40), 'tip', 'HEAD -> main') + '\n'
+  ].join('\x00')
+  const text = '* \x00' + record('a'.repeat(40), 'tip', 'HEAD -> main') + '\n'
     + '|\\\n'
-    + '| * \x1f' + record('b'.repeat(40), 'side', 'feature') + '\n'
+    + '| * \x00' + record('b'.repeat(40), 'side', 'feature') + '\n'
   const rows = parseGraphLog(text)
   assert.deepEqual(rows.map((row) => row.type), ['commit', 'line', 'commit'])
   assert.equal(rows[0].prefix, '* ')

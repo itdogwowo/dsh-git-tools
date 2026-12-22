@@ -1,91 +1,264 @@
-# dsh-git-tools — Source tree for DSH
+# dsh-git-tools — Git workbench
 
-A read-only Git view for DeepSeek Harness that is attached to the Session's
-workspace. It is reachable in two places:
+**Git workbench** is a session-scoped Git tool for DeepSeek Harness, laid out
+like a desktop Git client. It works on the Git repository that contains the
+current Session's working directory, so you can review history, stage and commit
+changes, manage branches, and sync with remotes without leaving the conversation.
 
-- the **Source tree** tab beside **Chat / Trajectory** in the conversation view;
-- the **Source tree** entry in the left sidebar, which follows the Session
+It is reachable in two places:
+
+- the **Git workbench** tab beside **Chat / Trajectory** in the conversation view;
+- the **Git workbench** entry in the left sidebar, which follows the Session
   retained by the main view.
 
-The header shows the workspace name and its path, so the repository is always
-identified. It reads only that Session's working directory; there is no folder
-picker, clone, or "open project" action.
+The header shows the workspace name and the resolved repository root, so the
+repository being changed is always identified. Git workbench reads and writes
+only that repository; there is no folder picker, clone, or "open another
+project" action.
 
-## What it shows
+## What it does
 
-- **History** — a multi-lane commit graph across local branches, remote-tracking
-  branches, and tags (git's own graph art plus branch/tag chips), a complete
-  **Branches & tags** panel where each ref jumps to its commit, commit details,
-  changed files with line counts, and the selected file's patch.
-- **Changes** — staged, unstaged, and untracked files with counts and the
-  selected file's diff.
-- **Signatures & credentials** — signature verification results for recent
-  commits (`%G?` / `git --show-signature`), the effective signing settings
-  (`commit.gpgsign`, `gpg.format`, whether `user.signingkey` and
-  `gpg.ssh.allowedSignersFile` are configured), `credential.helper` names, and
-  remote names with protocol and host.
-- Clear states for a Session with no cwd, a directory that is not a Git work
-  tree, an unborn branch, and Git command failures.
+### History
 
-## Install
+A multi-lane commit graph across local branches, remote-tracking branches, and
+tags, with Git's own graph art and branch/tag chips. The **Branches & tags**
+panel lists local branches, remote branches, and tags, and selects a ref's
+commit within the loaded window. Selecting a commit shows its details, changed
+files with line counts, the selected file's patch, and signature verification
+when Git can provide it.
 
-Use DSH's **Plugins → Add plugin** with this directory, or install the bundle
-through the plugin manager. Enable the `dsh-git-tools` bundle. The **Source
-tree** tab then appears beside the conversation's view tabs, and the same
-**Source tree** entry appears in the left sidebar.
+### Changes
 
-Requires `git` on `PATH` on the Host that runs the Session.
+Staged, unstaged, untracked, and conflicted files with counts and the selected
+file's diff. From here you can:
 
-## Read-only by design
+- **Stage** or **Unstage** one file;
+- **Stage all** or **Unstage all**;
+- write a **Summary** and an optional **Description**, then commit the staged
+  changes;
+- tick **Amend the last commit** to replace `HEAD` instead of creating a new
+  commit.
 
-- Only local, argument-array Git commands are run (no shell, no network
-  commands, no hooks). `--no-optional-locks` and `GIT_OPTIONAL_LOCKS=0` are set.
-- There is no stage, commit, push, fetch, checkout, config write, or credential
-  write.
-- The panel never reads credential stores (keychain, credential file, SSH
-  agent) and never shows passwords, tokens, or private keys. It reads only Git
-  configuration: helper names, remote protocol/host (userinfo is stripped),
-  and whether signing keys / allowed-signers files are configured.
-- No repository path is accepted from the browser. The Host resolves the
-  `sessionId` through DSH's Session services and reads only that directory.
+Commit success and errors appear in the panel. Committing requires staged
+changes (except when amending) and a Git author identity (`user.name` and
+`user.email`). Staging and unstaging update only the index and never discard
+working-tree changes. An unborn branch can stage files and create its first
+commit; History shows the empty state.
+
+Unresolved conflicts are handled one file at a time: the conflict row offers
+**Mark resolved**, while **Stage all**, **Unstage all**, and **Commit** are
+disabled until conflicts are gone. **Unstage all** is also refused while a
+merge, rebase, cherry-pick, or revert is in progress, because a bare index reset
+would clear that operation's state. Files in both staged and unstaged states
+appear in both lists, so the counts can add up to more than the file total.
+
+### Branches
+
+Switch to a local branch, or create and check out a new local branch from `HEAD`
+or from a selected commit. If the working tree has uncommitted changes,
+switching asks for confirmation first; if Git would overwrite those changes it
+refuses and the panel explains why. The Host rechecks the working tree and
+refuses an unconfirmed dirty switch, so a stale snapshot cannot skip the prompt.
+Branch names are checked with `git check-ref-format` before anything runs.
+
+### Sync
+
+- **Fetch** retrieves remote updates and prunes stale remote-tracking refs. It
+  uses an explicit refspec confined to `refs/remotes/<remote>/*`, so a
+  repository's `remote.<name>.fetch` setting cannot move or prune local
+  branches.
+- **Pull** only as a fast-forward. If the branch has diverged, the panel reports
+  it instead of creating a merge or rebase.
+- **Push** sends the current branch to its configured upstream, and only after an
+  explicit confirmation dialog in the panel. The dialog names the branch, the
+  upstream, and how many commits appear ahead (or says none appear ahead). The
+  confirmation is bound to that branch, upstream, and `HEAD`; if the repository
+  changes before the push is sent, it is refused and must be reviewed again.
+- Ahead/behind counts for the current branch are shown beside the sync controls.
+
+Pull and push require a checked-out local branch with a configured upstream.
+There is no force push and no custom refspec; the target is always the branch's
+configured upstream. Push disables follow-tags, submodule recursion, mirror
+mode, and forced updates so extra refs are not published by repository config.
+
+### Signatures & credentials
+
+Commit-signature verification results for recent commits (`%G?` and
+`git --show-signature`), the effective signing settings (`commit.gpgsign`,
+`gpg.format`, whether `user.signingkey` and `gpg.ssh.allowedSignersFile` are
+configured), `credential.helper` names, and remote names with protocol and host.
+Helper arguments and inline `!command` helpers are omitted; only the executable
+name (or an inline-helper label) is shown. Userinfo is stripped from remote
+URLs. Git workbench never reads
+credential stores or keychains itself and never shows tokens or private keys.
+
+## What changes the repository
+
+Git workbench is a workbench, not a viewer: every action runs real Git commands
+against the repository root resolved for the current Session.
+
+- **Stage / Unstage / Stage all / Unstage all** update the index only
+  (unresolved conflicts and in-progress merge/rebase states are protected as
+  described under Changes).
+- **Commit** records a new commit from the staged changes; **Amend** replaces
+  `HEAD`.
+- **Switch** moves `HEAD` and updates the working tree the way `git switch`
+  does; **New branch** creates and checks out a new branch.
+- **Fetch** updates remote-tracking refs and prunes stale ones; an explicit
+  `refs/remotes/<remote>/*` refspec prevents repository fetch config from
+  changing local branches or the working tree.
+- **Pull** fast-forwards the current branch and working tree; it refuses when a
+  fast-forward is not possible.
+- **Push** sends the current branch to its configured upstream, with tag
+  following, submodule recursion, mirror mode, and force disabled.
+
+Commit and push run with the repository's configured hooks enabled: a
+`pre-commit`, `commit-msg`, `pre-push`, or other hook may run, delay the
+operation, or reject it.
+
+## Safety
+
+- Requests are session-scoped. The browser never supplies a repository path or
+  working directory; the Host resolves the `sessionId` and uses only the
+  repository containing that Session's directory. All actions apply to the
+  resolved repository root, which the header shows.
+- Git commands use fixed argument arrays and never a shell. File operations
+  accept only paths present in the current `git status`; branch names are
+  validated with `git check-ref-format`.
+- There is no force push, no `reset --hard`, and no discard. Pull is
+  `--ff-only`. Pushing requires an explicit confirmation and targets only the
+  branch's configured upstream; arbitrary refspecs are not accepted. The
+  confirmation checks the displayed branch, upstream, and `HEAD` again server-side.
+- Git workbench never reads credential stores or keychains itself and never
+  shows tokens or private keys. It reads `credential.helper` names, remote
+  protocol/host (with userinfo stripped), and whether signing keys or
+  allowed-signers files are configured. Helper arguments, inline shell helpers,
+  and signing-key paths are omitted from the snapshot.
+- Network commands use Git's configured credentials or SSH agent with
+  `GIT_TERMINAL_PROMPT=0`, so Git will not ask for a username or password on
+  the terminal. A credential helper or SSH agent that itself waits for
+  interaction can still block until the 60-second timeout; configure
+  non-interactive authentication for reliable fetch, pull, and push.
+- Hooks and repository-configured Git programs (credential helpers, signing
+  tools, diff drivers) run with the Host's environment and the repository's
+  configuration. Only use Git workbench with repositories you trust.
 
 ## Limits
 
-- The snapshot keeps the newest 60 graph commits, the first 500 refs, and the
-  first 200 changed files; all three totals are shown when truncated.
+- The snapshot keeps the newest 60 commits, the first 500 refs, and the first
+  200 changed files; the UI shows the totals when truncated.
 - Diff text is capped at about 200,000 characters; the UI labels a truncated
-  diff.
-- A bare repository is not a work tree and is shown as "not a Git repository".
-- Very large repositories or slow filesystems can hit the 8 second per-command
-  timeout; the panel offers a retry.
-- The panel is only as complete as the installed `git` CLI (for example,
-  signature verification depends on the user's GPG/SSH configuration).
+  diff. A single Git command's output is capped at 4 MiB, so a diff larger than
+  that fails with an "output too large" message instead of being shown
+  truncated.
+- Read commands time out after 8 seconds; local mutating commands after 30
+  seconds, and network commands after 60 seconds.
+- A bare repository is not a work tree and is shown as not a Git repository.
+- Very large repositories or slow filesystems can hit timeouts, and the panel
+  is only as complete as the installed `git` CLI (signature verification
+  depends on your GPG/SSH configuration).
+
+## Install
+
+Requires `git` on the `PATH` of the Host that runs the Session, DSH
+`^0.3.0-rc.4`, and Node.js 22 or newer. There are no npm runtime dependencies
+and no build step.
+
+1. In DSH, open **Plugins → Add plugin**.
+2. Enter the absolute path of this checkout, or its `link:` spec — for example
+   `C:\Users\<you>\code\dsh-git-tools` or
+   `link:C:\Users\<you>\code\dsh-git-tools` on Windows, or
+   `/Users/<you>/code/dsh-git-tools` or
+   `link:/Users/<you>/code/dsh-git-tools` on macOS/Linux.
+3. Install, then enable the `dsh-git-tools` bundle if it is not already enabled.
+4. Open a conversation and choose **Git workbench** beside **Chat / Trajectory**,
+   or the **Git workbench** entry in the left sidebar.
+
+The Add plugin field expects an absolute local path or a `link:` spec; relative
+paths are rejected. The package name and bundle id remain `dsh-git-tools`.
 
 ## Development
 
-Node.js 22 or newer. There are no runtime dependencies beyond `git`.
+Node.js 22 or newer and `git` are required for development. There are no npm
+runtime dependencies; the tests use Node's built-in test runner and need no
+build step.
 
 ```sh
 npm test
 ```
 
-Tests cover the porcelain/numstat/signature/graph/ref parsers, a real temporary
-Git fixture for the snapshot and diff operations, the RPC origin fence, and a
-smoke load of the Client bundle.
+Tests cover the Git parsers and snapshot/diff reads, stage/unstage and commit,
+branch switch and creation, fetch/pull/push against a temporary local bare
+remote, path and branch validation, the session-scoped RPC and origin fences,
+privacy patterns, and a smoke load of the Client bundle. They create temporary
+repositories and clean up after themselves.
 
 ## 繁體中文
 
-在每個對話上方的 **對話／軌跡** 分頁旁加入 **Source tree**，左側欄也保留
-**Source tree** 入口。頁首會顯示工作區名稱與路徑，讓你知道正在看哪個專案。
+**Git 工作台**是為 DeepSeek Harness 設計的 Session 工作區 Git 工具，操作方式貼近桌面 Git 客戶端。它會沿用目前 Session 的工作目錄，讓你在對話中查看歷史、暫存與 commit 改動、管理分支，以及和遠端同步。
 
-- **歷史**：跨本機分支、遠端分支與標籤的多線 commit 圖，並有完整
-  「分支與標籤」清單可跳到指定 commit。
-- **改動**：已修改／已暫存／未追蹤檔案與逐檔 diff。
-- **簽章與認證**：commit 簽章狀態、簽章設定、credential helper 名稱與遠端。
+它出現在兩個地方：
 
-全程只讀：不 clone、不開啟其他專案、不 stage／commit／push／fetch，也不會
-讀取 keychain 或顯示 token、私鑰。圖表預設保留最新 60 個 commit、500 個
-refs、200 個變更檔案；超過時介面會標明。
+- 對話上方 **對話／軌跡** 分頁旁的 **Git 工作台** 分頁；
+- 左側欄的 **Git 工作台** 入口，會跟隨主檢視保留的 Session。
 
-安裝：**Plugins → Add plugin** 選擇這個目錄，啟用 `dsh-git-tools`。需要
-Host 的 `PATH` 中有 `git`。
+頁首會顯示工作區名稱與解析後的儲存庫根目錄，讓你知道正在操作哪個儲存庫。Git 工作台只會讀寫那個儲存庫；所有動作都作用於解析出的根目錄。沒有資料夾選擇器、clone 或「開啟其他專案」的功能。
+
+### 功能
+
+- **歷史**：跨本機分支、遠端追蹤分支與標籤的多線 commit 圖，附「分支與標籤」清單可選取載入範圍內的 commit。選取 commit 會顯示詳情、變更檔案與行數、所選檔案的 patch，以及 Git 能提供的簽章驗證結果。
+- **改動**：顯示已暫存、未暫存、未追蹤與衝突檔案，以及所選檔案的 diff。可暫存／取消暫存單一檔案、全部暫存／全部取消暫存；填寫必填的摘要與可選的說明後 commit，或勾選「修訂上一個 commit」取代 `HEAD`。成功與錯誤訊息會直接顯示在介面中。commit 需要已暫存的改動（修訂時例外）、沒有未解決衝突，以及 Git 作者身分（`user.name`、`user.email`）。暫存與取消暫存只會更新索引，不會丟棄工作區改動。還沒有 commit 的分支也可以先暫存並建立第一個 commit。未解決的衝突要逐檔處理：衝突列提供「標記為已解決」，有衝突時「全部暫存」、「全部取消暫存」與 Commit 都會停用；merge、rebase、cherry-pick 或 revert 進行中時也會拒絕「全部取消暫存」，避免清掉操作狀態。同時有已暫存與未暫存改動的檔案會出現在兩個清單，所以數字可能大於檔案總數。
+- **分支**：切換本機分支，或從 `HEAD` 或所選 commit 建立並切換新分支。工作區有未提交改動時，切換前會先確認；Host 會在切換前重新檢查工作區，未確認的 dirty 切換會被拒絕，避免過期快照跳過確認；若 Git 會覆蓋這些改動則會拒絕並說明原因。分支名稱會先以 `git check-ref-format` 驗證。
+- **同步**：Fetch 會取得遠端更新並 prune 失效的遠端追蹤 refs，且使用只寫入 `refs/remotes/<remote>/*` 的明確 refspec，不讓儲存庫的 fetch 設定移動或刪除本機分支；Pull 只允許快進，分支已分岔時會回報，不會建立 merge 或 rebase；Push 只有在介面中明確確認後，才會把目前分支送到設定的上游分支，對話框會列出分支、上游與領先的 commit 數（沒有領先時會說明）；確認會綁定當下的分支、上游與 `HEAD`，若送出前儲存庫有變動會拒絕並要求重新確認。Pull 與 Push 需要已切換到本機分支並設定上游分支。沒有強制推送，也不能自訂 refspec；Push 會停用 follow-tags、submodule recursion、mirror 與強制更新，避免設定令額外 refs 被發佈。
+- **簽章與認證**：最近 commit 的簽章驗證狀態、實際生效的簽章設定、`credential.helper` 名稱，以及遠端名稱、協定與主機（移除 URL 中的使用者資訊）。helper 的參數與 inline `!command` 不會顯示，只顯示執行檔名稱。Git 工作台不會自行讀取憑證儲存區或 keychain，也不會顯示 token 或私鑰。
+
+### 會更動儲存庫的動作
+
+Git 工作台不是檢視器：上述動作會對目前 Session 解析出的儲存庫根目錄執行真正的 Git 指令。
+
+- **暫存／取消暫存／全部暫存／全部取消暫存**只更新索引；未解決衝突與進行中的 merge／rebase 狀態另有上述保護。
+- **Commit** 會從已暫存的改動建立新 commit；**修訂**則取代 `HEAD`。
+- **切換分支**會移動 `HEAD` 並依 `git switch` 的方式更新工作區；**建立新分支**會建立並切換到新分支。
+- **Fetch** 更新遠端追蹤 refs 並 prune 失效項目；明確的 `refs/remotes/<remote>/*` refspec 可避免儲存庫 fetch 設定更動本機分支或工作區。
+- **Pull** 以快進方式更新目前分支與工作區；無法快進時會拒絕。
+- **Push** 會把目前分支送到設定的上游分支，並停用 tag following、submodule recursion、mirror 與強制更新。
+
+commit 與 push 會沿用儲存庫設定的 Git hooks（例如 `pre-commit`、`commit-msg`、`pre-push`）；hook 可能執行、延遲或拒絕操作。
+
+### 安全機制
+
+- 請求具 Session 範圍：瀏覽器不會提供儲存庫路徑或工作目錄；Host 只會依 `sessionId` 解析並使用包含該 Session 目錄的儲存庫。所有動作都作用於解析出的根目錄，頁首會顯示它。
+- Git 指令使用固定的參數陣列，不經過 shell。檔案操作只接受目前 `git status` 中出現的路徑；分支名稱以 `git check-ref-format` 驗證。
+- 不強制推送、不執行 `reset --hard`、不丟棄改動。Pull 只使用 `--ff-only`。Push 必須先明確確認，且只送往分支設定的上游分支，不接受任意 refspec；送出前會再次核對對話框顯示的分支、上游與 `HEAD`。
+- Git 工作台不會自行讀取憑證儲存區或 keychain，也不會顯示 token 或私鑰；它只讀取 `credential.helper` 名稱、遠端協定／主機（移除使用者資訊），以及簽章金鑰與 allowed-signers 檔案是否已設定。helper 參數、inline shell helper 與簽章金鑰路徑不會進入快照。
+- 網路指令使用 Git 已設定的憑證或 SSH agent，並設定 `GIT_TERMINAL_PROMPT=0`，所以 Git 不會在終端詢問帳密。若憑證 helper 或 SSH agent 本身需要互動，仍可能卡住至 60 秒逾時；建議設定非互動認證。
+- Hooks 與儲存庫設定的 Git 程式（credential helper、簽章工具、diff driver）會以 Host 環境與儲存庫設定執行；只對可信任的儲存庫使用 Git 工作台。
+
+### 限制
+
+- 快照保留最新 60 個 commit、前 500 個 refs、前 200 個變更檔案；超過時介面會顯示總數。
+- diff 文字上限約 200,000 字元，超過時會標示已截斷。單一 Git 指令輸出上限為 4 MiB；更大的 diff 會回報「output too large」，而不是以截斷內容顯示。
+- 讀取指令 8 秒逾時；本機更動指令 30 秒、網路指令 60 秒逾時。
+- 裸儲存庫不是工作樹，會顯示為不是 Git 儲存庫。
+- 非常大的儲存庫或緩慢的檔案系統可能觸發逾時；簽章驗證的完整程度取決於已安裝的 `git` 與 GPG／SSH 設定。
+
+### 安裝
+
+需要 DSH `^0.3.0-rc.4`、Node.js 22 或更新版本，以及執行 Session 的 Host 的 `PATH` 中有 `git`。沒有 npm 執行期相依套件，也不需要建置。
+
+1. 在 DSH 開啟 **Plugins → Add plugin**。
+2. 輸入這個 checkout 的絕對路徑或其 `link:` 規格：Windows 例如 `C:\Users\<you>\code\dsh-git-tools` 或 `link:C:\Users\<you>\code\dsh-git-tools`；macOS／Linux 例如 `/Users/<you>/code/dsh-git-tools` 或 `link:/Users/<you>/code/dsh-git-tools`。
+3. 安裝後，若 `dsh-git-tools` bundle 尚未啟用，請將它啟用。
+4. 開啟一個對話，選擇 **對話／軌跡** 旁的 **Git 工作台**，或左側欄的 **Git 工作台**。
+
+Add plugin 欄位需要絕對本機路徑或 `link:` 規格，相對路徑會被拒絕。套件名稱與 bundle id 仍是 `dsh-git-tools`。
+
+### 開發與測試
+
+需要 Node.js 22 或更新版本與 `git`。沒有建置步驟；測試使用 Node 內建的測試執行器。
+
+```sh
+npm test
+```
+
+測試會建立暫存儲存庫（包含本機 bare 遠端）並在結束後清除。

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Git source tree",
-    "description": "A read-only Git view for the current Session's workspace, in a Source tree tab beside Chat / Trajectory and in the left sidebar. The header names the workspace and its path. History shows a multi-lane commit graph plus every branch and tag; Changes shows the working tree and file diffs; Signatures & credentials shows commit-signature status, signing settings, credential-helper names, and remotes. It never stages, commits, pushes, fetches, edits credentials, or opens another repository. Requires git on PATH."
+    "title": "Git workbench",
+    "description": "Git workbench is a desktop-Git-client-style workbench for the current Session's workspace (its working directory). History shows a multi-lane commit graph, branches and tags, commit details, changed files, per-file patches and signature verification. Changes covers staged, unstaged, untracked and conflict files with per-file diffs, stage/unstage a file, Stage all / Unstage all, and a commit composer with a summary, optional description and optional amend of HEAD. Branches can be switched, or created and checked out from HEAD or a selected commit. Sync offers fetch, fast-forward-only pull, and push after an explicit confirmation, with ahead/behind counts. Signatures & credentials shows verification status, signing settings, credential-helper names and remote protocol/host. It uses only this Session's repository (no repository picker, clone or other repository), never force-pushes, has no discard or hard reset, and never reads credential stores or displays tokens or private keys. Requires git on PATH."
   }
 }

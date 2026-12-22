@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Git 源代码树",
-    "description": "在当前 Session 工作区中只读查看 Git 的 Source tree 分页（位于「对话／轨迹」旁）与左侧栏入口。页首显示工作区名称和路径。历史（History）显示多线 commit 图和全部分支、标签；改动（Changes）显示工作区与逐文件 diff；签名与认证（Signatures & credentials）显示 commit 签名状态、签名设置、credential helper 名称与远程。不会 stage、commit、push、fetch、修改凭据，也不会打开其他仓库。需要 PATH 中有 git。"
+    "title": "Git 工作台",
+    "description": "Git 工作台以桌面 Git 客户端的操作方式，处理当前 Session 工作区（工作目录）的 Git 仓库。历史：多线 commit 图、分支与标签、commit 详情、变更文件、逐文件 patch 与签名验证。改动：已暂存、未暂存、未追踪与冲突文件，逐文件 diff，可暂存／取消暂存单个文件、全部暂存／全部取消暂存，并以摘要、可选说明与可选的“修订上一个 commit”创建 commit。分支：可切换本地分支，或从 HEAD 或所选 commit 创建并切换新分支。同步：Fetch、只允许快进的 Pull，以及先明确确认才执行的 Push，并显示领先／落后数量。签名与认证：显示签名验证状态、签名设置、credential helper 名称与远程协议／主机。只会处理当前 Session 的仓库（没有仓库选择器、clone 或其他项目）；永不强制推送，不提供丢弃改动或硬重置，也不会读取凭据存储区或显示 token 或私钥。需要 PATH 中有 git。"
   }
 }

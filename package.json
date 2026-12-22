@@ -1,8 +1,8 @@
 {
   "name": "dsh-git-tools",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Read-only Git history, working-tree changes, and commit-signature status for the current DSH Session's directory, in a left-sidebar panel.",
+  "description": "Session-scoped Git workbench for DeepSeek Harness: history, stage/unstage and commit, branches, fetch, fast-forward-only pull, confirmation-gated push, and signature status for the current Session workspace.",
   "license": "MIT",
   "type": "module",
   "main": "./lib/index.js",
@@ -47,6 +47,8 @@
     "dsh-plugin",
     "deepseek-harness",
     "git",
-    "source-tree"
+    "git-client",
+    "git-gui",
+    "git-workbench"
   ]
 }
