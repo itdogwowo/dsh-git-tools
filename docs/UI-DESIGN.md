@@ -241,7 +241,7 @@ SourceTree 把 Git 的物件模型變成可以一直待著的工作視窗，而�
 
 上述是設計方向，不是現況截圖。這次已在 `lib/client.js` 落地第一輪重整，範圍如下：
 
-- **已落地**：全高 48px 頂列 + 228px 側欄 + 主畫布；側欄三視圖與常駐 refs 樹（含 filter、inline new-branch、Switch）；History 的 34px 圖列 + SVG 多線 graph（merge 空心節點）+ inspector + commit 搜尋；Working copy 的 Unstaged／Staged 分組、衝突置頂與 banner、整檔 Stage／Unstage／Mark resolved、雙行號 diff；commit dock 分三層（標題／已暫存數量 → 等高的 Summary／Description 欄 + 必填／選填標籤 → Amend／狀態提示／Commit 操作列），working tree 乾淨時整個 working copy 換成單一 clean stage（置中圖示、標題、說明與 Amend 入口），避免重複訊息與 disabled 欄位；Auth 唯讀頁；**左側插件入口改為獨立 main-panel 設定頁**（HTTPS realm credential 清單／新增／更新／移除、scope 說明），同會話內 workbench 分開；`Alt+1/2/3`、commit 箭頭鍵、`Ctrl/Cmd+Enter`；淺深色皆用 host token 混出的 surface／lane 色；版面以 **container queries** 跟隨 host sidebar／rightbar 後的工作台寬度（page 900／700／480；main 900／700／520）而唔係 viewport；History、Changes 切換時以 `hidden` 保留草稿與搜尋。
+- **已落地**：全高 48px 頂列 + 228px 側欄 + 主畫布；側欄三視圖與常駐 refs 樹（含 filter、inline new-branch、Switch）；History 的 34px 圖列 + SVG 多線 graph（merge 空心節點）+ inspector + commit 搜尋；Working copy 的 Unstaged／Staged 分組、衝突置頂與 banner、整檔 Stage／Unstage／Mark resolved、雙行號 diff；commit dock 分三層（標題／已暫存數量 → 等高的 Summary／Description 欄 + 必填／選填標籤 → Amend／狀態提示／Commit 操作列），working tree 乾淨時整個 working copy 換成單一 clean stage（置中圖示、標題、說明與 Amend 入口），避免重複訊息與 disabled 欄位；Auth 唯讀頁；**左側插件入口為獨立 main-panel 設定主頁**（設定 masthead／Back to chat、hero、Realm credentials／Security & scope 兩個分頁、憑證卡片＋表單、security flow／scope cards；自帶 CSS），同會話內 workbench 刻意分開；`Alt+1/2/3`、commit 箭頭鍵、`Ctrl/Cmd+Enter`；淺深色皆用 host token 混出的 surface／lane 色；版面以 **container queries** 跟隨 host sidebar／rightbar 後的工作台寬度（page 900／700／480；main 900／700／520）而唔係 viewport；History、Changes 切換時以 `hidden` 保留草稿與搜尋。
 - **有意差異**：視圖標籤保留既有的 `History / Changes / Signatures & credentials`（未改成 `Working copy`）；commit composer 目前橫跨 Changes 全寬置底（不是只在右欄）；衝突保留在 Unstaged 群組最上方並加 banner（未拆成獨立 Conflicts 群組）；refs 的 Switch 按鈕常駐而不是只在 hover；ahead/behind 顯示在 Pull／Push 控制項的 badge 與 `aria-label`（不另放獨立 chip）；頂列用 `--dsw-alias-bg-layer-1`。這些是為了在 DSH 面板內保持鍵盤可達與清楚的 primary action 而做的取捨。
 - **狀態保留**：三個視圖會保持 mounted（非目前視圖以 `hidden` 收埋），所以 commit 草稿、搜尋字串與捲動位置在切換視圖時不會被清空；branch switch／commit／pull 造成 HEAD 改變時才會清 picked commit。
 - **注意力層級**：有未提交改動時，Changes 側欄項目顯示琥珀色 count badge，唔喺 Changes 視圖時加 `is-pulsing` 圓點；History／Signatures & credentials 主區加 `Uncommitted changes · N` status bar 同「Review changes」掣；衝突升級成紅色（側欄 `has-conflict`、紅色 bar/pills）。Changes 內 view bar 用 conflict／unstaged／staged 三色 pill，file group count badge 同步用對應色；所有 pulse 喺 `prefers-reduced-motion` 停用。呢啲 cue 只用人手可見嘅計數／文字／層級，唔影響 Git 行為。
@@ -249,15 +249,18 @@ SourceTree 把 Git 的物件模型變成可以一直待著的工作視窗，而�
 - **尚未做／後續**：56px 圖示 rail 與 refs popover（窄版目前把側欄收成頂部 nav，refs 樹保留可捲動）；獨立底部 status bar；skeleton loading；Space 直接 stage 選取檔、Enter 跳到 inspector；dialog 內的 Retry；超多 lane 的 graph 水平捲動策略；完整 WCAG 對比量測（需要可登入畫面與視覺驗證）。
 - **安全邊界**：沒有 clone／repo manager／stash／merge／rebase／discard／force push／hunk staging；所有可見文案走 locale。新增嘅 realm 認證只存為 `dsh-git-tools/realm-<hash>` 嘅 DSH `grant` 記錄；RPC 只回傳 id／realm／username／hasSecret，秘密只喺 Host 對匹配 HTTPS remote 執行 fetch／pull／push 前讀取，經 child process env 傳畀一個按 host／protocol 核對嘅臨時 Git credential helper，唔會寫入 Git config／remote URL／repo。SSH remote 同冇記錄嘅 realm 沿用 Git 原本嘅 helper／SSH agent。
 
-## 11. 左側入口：獨立設定主頁（main panel）
+## 11. 左側入口：獨立設定主頁（不同任務、不同 UI）
 
-左側插件列表嘅 **Git workbench settings** 入口唔再顯示會話內嘅 workbench，而係一個 root-scoped main panel：
+左側插件列表嘅 **Git workbench settings** 係一個 root-scoped main panel，同對話內嘅 Git 工作台係兩個唔同任務：對話框負責 History／Changes／commit／sync（儲存庫操作），左側入口負責全域 HTTPS realm 認證／設定，唔需要 Session、唔讀寫任何 repository。兩邊刻意用完全唔同嘅 UI 結構，唔共用 workbench appbar／側欄／refs／diff 樣式。
 
-- 頂列只用 app identity（GIT WORKBENCH · Settings · Remote credentials），冇 branch／Fetch／Pull／Push／repo 路徑；內容係置中 max-width 設定頁。
-- **Realm credentials** card：清單只顯示 realm、username、`Stored` badge，唔會顯示或預填秘密；每列有 Edit／Remove（Remove 用 ConfirmDialog 確認）。下面係 Add／Edit form：Realm host、Username、Token or password；edit 時 secret placeholder 提示留空保留，有 Show secret toggle。
-- **How it is used** card：三步說明 host 範圍、唔寫入 Git config、UI 只寫；底部 scope note 明確講「呢個 sidebar entry 係設定頁；History／Changes／Commit／Sync 仍然喺對話內嘅 workbench」。
-- 視覺沿用 workbench 嘅 token／圓角／1px hairline／accent，但係管理頁密度：section card、清晰的 form label、32px input／button、單一 filled primary「Save credential」，唔用會話內嘅 split-pane／diff／commit dock。
-- 窄版：page container ≤860px 時兩張 card 上下排；≤700px 時 form 欄位單欄、padding 收窄；全部維持鍵盤可達同 focus ring。
+- **獨立設定 shell**：`.gst-page.gst-settingsPage` 自帶 `<style>`（即使 conversation workbench 未 mount 過都完整有樣式），accent 用 `--dsw-alias-brand-primary` 混色，同 workbench 嘅綠色 accent 區分；`.gst-settingsMasthead`（sliders mark + `GIT WORKBENCH` kicker + `Settings` 標題 + **Back to chat**）＋ `.gst-settingsBody` 獨立捲動；冇 branch／Fetch／Pull／Push／refs／repo path。
+- **Hero**：`CREDENTIALS & ACCESS` eyebrow、30px `Remote access` 標題、lede，右邊 meta chips（`Stored on this machine`、`{count} stored`）。
+- **Tabs**：segmented pill tablist（`Realm credentials`／`Security & scope`），`role=tab`／`tabpanel`，支援左右方向鍵、Home／End 切換；只有 credentials tab 會 render 表單／清單，security tab 係唯讀說明。
+- **Realm credentials**：左 card `Saved credentials`：每列 credential 小卡（globe tile、realm mono、username、綠色 `Stored` pill、Edit／Remove）；loading／empty／error 狀態各有專屬版面。右 card sticky `Add a realm`／`Edit {realm}`：Realm host、Username、Token or password（38px 高）、show/hide secret、留空保留提示、單一 filled primary「Save credential」。Remove 用 ConfirmDialog；成功 notice 用 banner。
+- **Security & scope**：`How it is used` header + request path 4-step flow（DSH credential store → realm host match → scoped Git helper → other hosts blocked）＋ 2×2 feature cards（host-scoped、唔寫入 Git config、UI 只寫、settings 唔係 repo actions）＋ scope note 講明 History／Changes／commit／sync 仍然喺對話內 workbench。
+- **Back to chat**：`onBackToChat` 由 main slot registration inject，經 `ctx.layout.selectPanel(null)` 返對話；唔需要 Session 都可以用；如果表單有未儲存草稿，會先用 ConfirmDialog 確認（避免靜靜丟失輸入）。
+- **Responsive**：以 `@container gst-page`；≤900px 收 padding、≤840px columns 變單欄（form 取消 sticky）、≤700px masthead／hero／tabs 全寬、security grid 單欄、≤480px flow 單欄、row meta 換行；`.gst-settingsBody` 一直保持 `flex: 1 1 auto; min-height: 0; overflow-y: auto`，窄版唔會被 `overflow: hidden` 截斷。
+- **Why distinct**：之前版本曾把左側入口改成同一個 workbench，混淆咗「睇 repo」同「管 credentials」兩個任務，亦令左側入口唔再係設定。呢個版本恢復獨立設定頁，但修正咗「冇 style、好簡陋」同「冇路返對話」兩個問題：settings 自己 render CSS；頁首提供 Back to chat；窄版 standalone 頁亦維持可捲動。
 
 ### 憑證流動（安全模型）
 

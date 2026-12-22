@@ -58,7 +58,7 @@ test('client bundle exposes the expected plugin shape and only requires react', 
   assert.equal(definition.id, 'dsh-git-tools')
   assert.deepEqual(required, ['react'])
   assert.equal(plugin.name, 'dsh-git-tools')
-  assert.deepEqual(plugin.inject, ['slots', 'locale'])
+  assert.deepEqual(plugin.inject, ['slots', 'locale', 'layout'])
   assert.equal(typeof plugin.apply, 'function')
   assert.equal(source.includes('@deepseek-ai/'), false)
 })
@@ -86,8 +86,14 @@ test('every locale dictionary has the same keys and the same placeholders', () =
 test('apply registers the sidebar entry and matching main panel, and all locale dictionaries', () => {
   const { plugin } = loadBundle(fakeReact())
   const calls = { locales: [], injections: [], registrations: [] }
+  const selectedPanels = []
   let active = 'en'
   const ctx = {
+    layout: {
+      selectPanel(panelId) {
+        selectedPanels.push(panelId)
+      },
+    },
     locale: {
       register(ns, localeId, dict) {
         calls.locales.push({ ns, localeId, dict })
@@ -124,16 +130,23 @@ test('apply registers the sidebar entry and matching main panel, and all locale 
   assert.ok(main)
   assert.ok(sidebar)
   assert.ok(view)
-  assert.equal(main.options.key, 'git-workbench')
+  assert.equal(main.options.key, 'git-workbench-settings')
   assert.equal(main.options.locale, 'dsh-git-tools')
-  assert.equal(sidebar.options.id, 'git-workbench')
+  assert.equal(sidebar.options.id, 'git-workbench-settings')
   assert.equal(typeof sidebar.options.order, 'number')
   assert.equal(typeof sidebar.options.label, 'function')
   assert.equal(sidebar.options.label(), 'Git workbench settings')
+  assert.equal(typeof main.options.inject, 'function')
+  const injected = main.options.inject()
+  assert.equal(typeof injected.onBackToChat, 'function')
+  injected.onBackToChat()
+  assert.deepEqual(selectedPanels, [null])
   assert.equal(typeof main.component, 'function')
   assert.equal(typeof sidebar.component, 'function')
   assert.notEqual(main.component, view.component)
   assert.equal(main.component, plugin.__test.MainGitSettingsPage)
+  assert.equal(sidebar.component, plugin.__test.SettingsGlyph)
+  assert.notEqual(sidebar.component, plugin.__test.GitWorkbenchIcon)
   assert.equal(view.options.id, 'git-workbench')
   assert.equal(view.options.order, 20)
   assert.equal(view.options.locale, 'dsh-git-tools')
@@ -260,6 +273,11 @@ test('client styles use only DSH theme tokens plus the frame clearance variable'
   assert.match(source, /@keyframes gst-pulse/)
   assert.match(source, /prefers-reduced-motion: reduce[^}]*gst-pendingDot\.is-pulsing/)
   assert.match(source, /\.gst-viewNavCount\.is-attention \{[^}]*color: var\(--gst-attention-text\)/)
+  assert.match(source, /\.gst-settingsPage \{/)
+  assert.match(source, /\.gst-settingsMasthead \{/)
+  assert.match(source, /\.gst-credRow \{/)
+  assert.match(source, /\.gst-settingsBody \{ flex: 1 1 auto; min-height: 0; overflow-y: auto;/)
+  assert.match(source, /\.gst-settingsColumns \{ grid-template-columns: minmax\(0, 1fr\); \}/)
 })
 
 function flattenTree(node, output = []) {
@@ -589,29 +607,62 @@ function settingsState(overrides = {}) {
     items: [SETTINGS_ITEM], supported: true, loading: false, loadError: null,
     realm: '', username: '', secret: '', secretVisible: false, editingId: null,
     saving: false, deletingId: null, formError: null, notice: null, removeItem: null,
-    deleteError: null,
+    deleteError: null, section: 'credentials', pendingBack: false,
     ...overrides,
   }
   return [
     state.items, state.supported, state.loading, state.loadError,
     state.realm, state.username, state.secret, state.secretVisible, state.editingId,
     state.saving, state.deletingId, state.formError, state.notice, state.removeItem, state.deleteError,
+    state.section, state.pendingBack,
   ]
 }
 
-test('GitSettingsPage is a dedicated settings screen for realm credentials', () => {
+test('GitSettingsPage is a standalone settings screen with its own styles and navigation', () => {
   const { plugin } = loadHydrated(settingsState())
   const t = makeT(plugin)
-  const tree = plugin.__test.GitSettingsPage({ t })
+  const backs = []
+  const tree = plugin.__test.GitSettingsPage({ t, onBackToChat: () => backs.push('chat') })
   const nodes = flattenTree(tree)
-  assert.ok(nodes.some((node) => node.props?.className === 'gst-settingsScroll'))
-  assert.ok(nodes.some((node) => node.props?.className === 'gst-settingsGrid'))
-  assert.equal(nodes.filter((node) => node.props?.className === 'gst-settingsRow').length, 1)
+  const style = nodes.find((node) => node.type === 'style')
+  assert.ok(style)
+  assert.match(style.children[0], /\.gst-settingsPage/)
+  assert.match(style.children[0], /\.gst-settingsMasthead/)
+  assert.ok(nodes.some((node) => node.props?.className === 'gst-page gst-settingsPage'))
+  assert.ok(nodes.some((node) => node.props?.className === 'gst-settingsBody'))
+  assert.ok(nodes.some((node) => node.props?.className === 'gst-settingsMasthead'))
+  assert.equal(nodes.some((node) => node.props?.className === 'gst-workspace'), false)
+  assert.equal(nodes.some((node) => node.props?.className === 'gst-appbar'), false)
+  const back = nodes.find((node) => node.type === 'button' && node.props.className === 'gst-settingsBack')
+  assert.ok(back)
+  assert.match(nodeText(back), new RegExp(t('settings.backToChat')))
+  back.props.onClick()
+  assert.deepEqual(backs, ['chat'])
   const text = nodeText(tree)
+  assert.match(text, new RegExp(t('settings.appTitle')))
   assert.match(text, /github\.com/)
   assert.match(text, /alice/)
-  assert.match(text, new RegExp(t('settings.usageTitle')))
-  assert.match(text, new RegExp(t('settings.scopeBody').slice(0, 24)))
+  assert.match(text, new RegExp(t('settings.footnote').slice(0, 20)))
+  const tabs = nodes.filter((node) => node.type === 'button' && node.props.role === 'tab')
+  assert.equal(tabs.length, 2)
+  assert.equal(tabs[0].props['aria-selected'], true)
+  assert.equal(tabs[1].props['aria-selected'], false)
+  assert.equal(tabs[0].props['aria-controls'], 'gst-settings-panel-credentials')
+  assert.equal(tabs[1].props['aria-controls'], 'gst-settings-panel-security')
+  assert.match(nodeText(tabs[0]), new RegExp(t('settings.credentialsTitle')))
+  assert.match(nodeText(tabs[1]), new RegExp(t('settings.tabSecurity')))
+  const credentialsPanel = nodes.find((node) => node.props?.id === 'gst-settings-panel-credentials')
+  assert.ok(credentialsPanel)
+  assert.equal(credentialsPanel.props.role, 'tabpanel')
+  assert.equal(credentialsPanel.props.hidden, false)
+  const securityNode = nodes.find((node) => node.type === plugin.__test.SecurityModelPanel)
+  assert.ok(securityNode)
+  assert.equal(securityNode.props.hidden, true)
+  assert.ok(nodes.some((node) => node.props?.className === 'gst-settingsColumns'))
+  const rows = nodes.filter((node) => node.props?.className === 'gst-credRow')
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].props.role, 'listitem')
+  assert.equal(nodes.some((node) => node.props?.className === 'gst-credList' && node.props.role === 'list'), true)
   const realm = nodes.find((node) => node.type === 'input' && node.props.name === 'credential-realm')
   const secret = nodes.find((node) => node.type === 'input' && node.props.name === 'credential-secret')
   assert.ok(realm)
@@ -619,13 +670,18 @@ test('GitSettingsPage is a dedicated settings screen for realm credentials', () 
   assert.equal(realm.props.readOnly, false)
   assert.equal(secret.props.type, 'password')
   assert.equal(secret.props.value, '')
+  assert.equal(secret.props.id, 'gst-settings-secret')
+  assert.equal(secret.props['aria-describedby'], 'gst-settings-secret-hint')
+  const secretLabel = nodes.find((node) => node.type === 'label' && node.props.htmlFor === 'gst-settings-secret')
+  assert.ok(secretLabel)
+  assert.match(nodeText(secretLabel), new RegExp(t('settings.secretLabel')))
+  assert.equal(flattenTree(secretLabel).some((node) => node.type === 'input' || node.type === 'button'), false)
   assert.ok(nodes.some((node) => node.type === 'button'
     && node.props['aria-label'] === t('settings.editAction', { realm: 'github.com' })))
   assert.ok(nodes.some((node) => node.type === 'button'
     && node.props['aria-label'] === t('settings.removeAction', { realm: 'github.com' })))
   const submit = nodes.find((node) => node.type === 'button' && node.props.type === 'submit')
   assert.match(nodeText(submit), new RegExp(t('settings.save')))
-  assert.equal(nodes.some((node) => node.props?.className === 'gst-settingsList' && node.props.role === 'list'), true)
 })
 
 test('GitSettingsPage switches the form into edit mode without ever prefilling the secret', () => {
@@ -648,19 +704,21 @@ test('GitSettingsPage switches the form into edit mode without ever prefilling t
   assert.match(nodeText(submit), new RegExp(t('settings.update')))
   assert.match(nodeText(tree), new RegExp(t('settings.formEditHint')))
   assert.ok(nodes.some((node) => node.type === 'button'
-    && String(node.props.className).includes('gst-settingsCancelEdit')))
+    && String(node.props.className).includes('gst-credCancel')))
 })
 
 test('GitSettingsPage renders loading, empty, unavailable, and remove-confirmation states', () => {
   const loading = loadHydrated(settingsState({ items: [], loading: true }))
   const loadingNodes = flattenTree(loading.plugin.__test.GitSettingsPage({ t: makeT(loading.plugin) }))
   assert.ok(loadingNodes.some((node) => node.props?.className === 'gst-settingsState'))
-  assert.equal(loadingNodes.some((node) => node.props?.className === 'gst-settingsRow'), false)
+  assert.equal(loadingNodes.some((node) => node.props?.className === 'gst-credRow'), false)
 
   const empty = loadHydrated(settingsState({ items: [] }))
-  const emptyText = nodeText(empty.plugin.__test.GitSettingsPage({ t: makeT(empty.plugin) }))
+  const emptyTree = empty.plugin.__test.GitSettingsPage({ t: makeT(empty.plugin) })
+  const emptyText = nodeText(emptyTree)
   assert.match(emptyText, new RegExp(makeT(empty.plugin)('settings.empty')))
   assert.match(emptyText, new RegExp(makeT(empty.plugin)('settings.emptyHint')))
+  assert.ok(flattenTree(emptyTree).some((node) => node.props?.className === 'gst-credEmpty'))
 
   const unavailable = loadHydrated(settingsState({ items: [], supported: false }))
   const unavailableTree = unavailable.plugin.__test.GitSettingsPage({ t: makeT(unavailable.plugin) })
@@ -692,6 +750,82 @@ test('GitSettingsPage renders loading, empty, unavailable, and remove-confirmati
   assert.ok(dialog)
   assert.match(dialog.props.title, /github\.com/)
   assert.equal(dialog.props.confirmLabel, makeT(removing.plugin)('settings.removeConfirm'))
+})
+
+test('GitSettingsPage has a separate Security & scope tab that explains the credential boundary', () => {
+  const { plugin } = loadHydrated(settingsState({ section: 'security' }))
+  const t = makeT(plugin)
+  const tree = plugin.__test.GitSettingsPage({ t })
+  const nodes = flattenTree(tree)
+  const tabs = nodes.filter((node) => node.type === 'button' && node.props.role === 'tab')
+  assert.equal(tabs.length, 2)
+  assert.equal(tabs[0].props['aria-selected'], false)
+  assert.equal(tabs[1].props['aria-selected'], true)
+  assert.equal(tabs[0].props.tabIndex, -1)
+  assert.equal(tabs[1].props.tabIndex, 0)
+  assert.equal(tabs[0].props['aria-controls'], 'gst-settings-panel-credentials')
+  assert.equal(tabs[1].props['aria-controls'], 'gst-settings-panel-security')
+  const securityNode = nodes.find((node) => node.type === plugin.__test.SecurityModelPanel)
+  assert.ok(securityNode)
+  assert.equal(securityNode.props.hidden, false)
+  const credentialsPanel = nodes.find((node) => node.props?.id === 'gst-settings-panel-credentials')
+  assert.ok(credentialsPanel)
+  assert.equal(credentialsPanel.props.hidden, true)
+  assert.ok(nodes.some((node) => node.props?.className === 'gst-settingsColumns'))
+  const panel = flattenTree(plugin.__test.SecurityModelPanel({ t }))
+  assert.equal(panel.some((node) => node.props?.role === 'tabpanel' && node.props.id === 'gst-settings-panel-security'), true)
+  assert.equal(panel.find((node) => node.props?.id === 'gst-settings-panel-security').props.tabIndex, 0)
+  assert.equal(flattenTree(plugin.__test.SecurityModelPanel({ t, hidden: true })).find((node) => node.props?.id === 'gst-settings-panel-security').props.hidden, true)
+  assert.equal(panel.filter((node) => node.props?.className === 'gst-securityFlowStep').length, 4)
+  assert.equal(panel.filter((node) => node.props?.className === 'gst-securityFeature').length, 4)
+  const panelText = nodeText(panel)
+  assert.match(panelText, new RegExp(t('settings.flowTitle')))
+  assert.match(panelText, new RegExp(t('settings.usage1Title')))
+  assert.match(panelText, new RegExp(t('settings.usage2Title')))
+  assert.match(panelText, new RegExp(t('settings.usage3Title')))
+  assert.match(panelText, new RegExp(t('settings.scopeTitle')))
+  assert.match(panelText, new RegExp(t('settings.scopeBody').slice(0, 24)))
+
+  let prevented = 0
+  tabs[1].props.onKeyDown({ key: 'ArrowLeft', preventDefault() { prevented += 1 } })
+  tabs[0].props.onKeyDown({ key: 'ArrowRight', preventDefault() { prevented += 1 } })
+  tabs[0].props.onKeyDown({ key: 'Home', preventDefault() { prevented += 1 } })
+  tabs[1].props.onKeyDown({ key: 'End', preventDefault() { prevented += 1 } })
+  tabs[0].props.onKeyDown({ key: 'Enter', preventDefault() { prevented += 1 } })
+  assert.equal(prevented, 4)
+  assert.equal(typeof tabs[0].props.onClick, 'function')
+})
+
+test('GitSettingsPage guards an unsaved credential draft before returning to chat', () => {
+  const dirtyReact = loadHydrated(settingsState({ realm: 'github.com', username: 'alice', secret: 'draft-secret' }))
+  const dirtyT = makeT(dirtyReact.plugin)
+  let backs = 0
+  const dirtyTree = dirtyReact.plugin.__test.GitSettingsPage({
+    t: dirtyT,
+    onBackToChat: () => { backs += 1 },
+  })
+  const dirtyNodes = flattenTree(dirtyTree)
+  const back = dirtyNodes.find((node) => node.type === 'button' && node.props.className === 'gst-settingsBack')
+  assert.ok(back)
+  back.props.onClick()
+  assert.equal(backs, 0)
+  assert.equal(dirtyNodes.some((node) => node.type === dirtyReact.plugin.__test.ConfirmDialog), false)
+
+  const pendingReact = loadHydrated(settingsState({
+    realm: 'github.com', username: 'alice', secret: 'draft-secret', pendingBack: true,
+  }))
+  const pendingT = makeT(pendingReact.plugin)
+  const pendingTree = pendingReact.plugin.__test.GitSettingsPage({
+    t: pendingT,
+    onBackToChat: () => { backs += 1 },
+  })
+  const dialog = flattenTree(pendingTree).find((node) => node.type === pendingReact.plugin.__test.ConfirmDialog)
+  assert.ok(dialog)
+  assert.equal(dialog.props.title, pendingT('settings.leaveTitle'))
+  assert.equal(dialog.props.confirmLabel, pendingT('settings.leaveConfirm'))
+  assert.match(dialog.props.body, new RegExp(pendingT('settings.leaveBody').slice(0, 20)))
+  dialog.props.onConfirm()
+  assert.equal(backs, 1)
 })
 
 test('change grouping, stageability, commit labels, and messages handle partial staging and amendments', () => {
