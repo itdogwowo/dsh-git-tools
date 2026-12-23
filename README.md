@@ -9,9 +9,11 @@ It is reachable in two places:
 
 - the **Git workbench** tab beside **Chat / Trajectory** in the conversation view,
   which reads and writes the current Session's repository;
-- the **Git workbench settings** entry in the left sidebar, which opens a
-  separate, full-page settings screen for HTTPS realm credentials. It does not
-  read or change any repository and works without a Session.
+- **Git workbench settings** — a separate, full-page settings screen for HTTPS
+  realm credentials. It does not read or change any repository and works without
+  a Session. By default its launcher is a row inside the left sidebar's **More**
+  menu; **Settings → Entry position** can move it to its own row in the sidebar
+  list instead.
 
 The two surfaces do different jobs and deliberately look different: the
 conversation workbench is a dense repository client, while the settings entry
@@ -19,6 +21,13 @@ is a settings screen with its own masthead, **Back to chat** action, tabs, and
 credential cards. The settings page renders its own copy of the plugin
 stylesheet, so it is fully styled even when the conversation's Git workbench tab
 has never been opened.
+
+There is only ever one settings launcher: the entry starts inside **More**, and
+moving it to the sidebar disposes the More registration before registering the
+sidebar row (and vice versa). The chosen placement is persisted by the Host at
+`~/.dsh/cache/dsh-git-tools/ui-settings.json` rather than relying on DSH's
+memory-only pin state, so it survives plugin reloads. Switching applies
+immediately, without reloading DSH.
 
 The workbench header shows the workspace name and the resolved repository root,
 so the repository being changed is always identified. Inside a conversation,
@@ -66,8 +75,9 @@ scrolling panes.
   settings masthead with **Back to chat**, a hero, and two tabs: **Realm
   credentials** (saved credentials + add/edit form) and **Security & scope**
   (credential path, host/protocol scoping, storage guarantees, and the boundary
-  with repository actions). It never renders History, Changes, refs, or sync
-  controls.
+  with repository actions), plus an **Entry position** card that switches the
+  launcher between **Inside More** (default) and **In the sidebar**. It never
+  renders History, Changes, refs, or sync controls.
 - `Alt+1` / `Alt+2` / `Alt+3` switch views; `Ctrl/Cmd+Enter` commits from the
   composer; `↑` / `↓` / `Home` / `End` move through the commit list.
 - **Attention cues** — pending work is no longer visually silent. While there
@@ -203,10 +213,11 @@ screen are a separate, plugin-owned DSH credential record (see below).
 
 ### Remote access settings (left sidebar)
 
-The left sidebar icon opens a global **Git workbench settings** main panel, not
-the per-Session workbench, and it does not require a selected Session. Its
+The **Git workbench settings** launcher — a row inside the sidebar's **More**
+menu by default, or its own sidebar row when moved — opens a global main panel,
+not the per-Session workbench, and it does not require a selected Session. Its
 layout is intentionally distinct from the workbench: a settings masthead with a
-key/sliders mark and **Back to chat**, a hero with local-storage and stored-count
+sliders mark and **Back to chat**, a hero with local-storage and stored-count
 chips, two tabs, and settings cards. **Back to chat** returns to the conversation
 through the DSH layout (`selectPanel(null)`); if a credential draft is unsaved,
 it asks before leaving.
@@ -229,6 +240,32 @@ mounted. Its layout uses container queries: list and form sit side by side on
 wide panels, stack on narrower panels, and the tabs become full-width; the page
 scrolls independently of the workbench. Tab buttons use `role="tab"` /
 `role="tabpanel"` and support `ArrowLeft` / `ArrowRight` / `Home` / `End`.
+
+#### Entry position
+
+The settings page includes an **Entry position** card (in the Realm credentials
+tab) with two radio options:
+
+- **Inside More** (default) — registers one `button[role="menuitem"]` row in
+  `sidebar.panellist.actions`. The row carries its own CSS (using only
+  `--dsw-alias-*` tokens) because the settings panel's stylesheet is not mounted
+  while the menu is open. Clicking the row first dismisses the menu, then opens
+  the settings panel through the DSH layout (`selectPanel('git-workbench-settings')`),
+  not through the More menu's `onOpen(id)` (which only knows panels that are in
+  the sidebar list).
+- **In the sidebar** — registers the `sidebar.panellist` entry with id
+  `git-workbench-settings`, its localized label, and the sliders icon.
+
+Only one placement is registered at a time: switching disposes the previous slot
+registration before registering the other, while the `main` panel is registered
+once and never changes. The choice is saved through `uiSettingsGet` /
+`uiSettingsUpdate` on the existing authenticated RPC route into
+`~/.dsh/cache/dsh-git-tools/ui-settings.json`. On startup the client registers
+the More entry first, reads that preference, and switches immediately if it says
+`sidebar`; changing the radio option updates the sidebar live and reports
+**Sidebar entry position saved.** If the preference cannot be read or saved, the
+safe More placement remains and an error is shown. DSH's built-in pin state is
+not used.
 
 It manages HTTPS realm credentials:
 
@@ -343,8 +380,9 @@ and no build step.
    `link:/Users/<you>/code/dsh-git-tools` on macOS/Linux.
 3. Install, then enable the `dsh-git-tools` bundle if it is not already enabled.
 4. Open a conversation and choose **Git workbench** beside **Chat / Trajectory**
-   for repository work, or click **Git workbench settings** in the left sidebar
-   for HTTPS realm credentials.
+   for repository work. **Git workbench settings** for HTTPS realm credentials
+   starts inside the left sidebar's **More** menu; **Settings → Entry position**
+   can give it its own sidebar row.
 
 The Add plugin field expects an absolute local path or a `link:` spec; relative
 paths are rejected. The package name and bundle id remain `dsh-git-tools`.
@@ -366,8 +404,9 @@ privacy patterns, DSH realm credential records, the host-scoped Git credential
 helper, AI commit-prompt framing/parsing and a fake-stream conversation through
 the Host RPC, the workbench and settings Client rendering (including the
 settings screen's own styles, separate panel id, tabs and Back-to-chat wiring),
-and a smoke load of the Client bundle. They create temporary repositories and
-clean up after themselves.
+host-side UI-settings persistence, More/sidebar placement switching, and a smoke
+load of the Client bundle. They create temporary repositories and clean up after
+themselves.
 
 ## 繁體中文
 
@@ -376,9 +415,11 @@ clean up after themselves.
 它出現在兩個地方：
 
 - 對話上方 **對話／軌跡** 分頁旁的 **Git 工作台** 分頁；
-- 左側欄的 **Git 工作台設定** 入口，會開啟獨立於對話的設定主頁，用嚟管理 HTTPS realm 認證。
+- **Git 工作台設定**：預設收喺左側欄嘅 **更多** 選單（一列 `role="menuitem"`），亦可以喺設定頁嘅「入口位置」改成放喺側欄主列表；佢會開啟獨立於對話嘅設定主頁，用嚟管理 HTTPS realm 認證。
 
-兩個入口負責唔同任務，UI 亦刻意完全分開：對話內工作台係密集嘅儲存庫工作台；左側「Git 工作台設定」係全頁設定畫面，有自己嘅設定頁首、**返回對話**、分頁同憑證卡片，唔需要選中 Session，亦唔會讀取或改動任何儲存庫。設定頁自己 render 插件 CSS，所以即使未開過對話內 Git 工作台分頁，都一定完整套用樣式。
+兩個入口負責唔同任務，UI 亦刻意完全分開：對話內工作台係密集嘅儲存庫工作台；「Git 工作台設定」係全頁設定畫面，有自己嘅設定頁首、**返回對話**、分頁同憑證卡片，唔需要選中 Session，亦唔會讀取或改動任何儲存庫。設定頁自己 render 插件 CSS，所以即使未開過對話內 Git 工作台分頁，都一定完整套用樣式。
+
+任何時候只會有一個設定入口：預設註冊喺 `sidebar.panellist.actions`（側欄「更多」）；揀放側欄時會先 dispose 舊 registration，再註冊 `sidebar.panellist`（反之亦然）；`main` 面板只註冊一次。位置偏好由 Host 存喺 `~/.dsh/cache/dsh-git-tools/ui-settings.json`，唔靠 DSH 記憶體內嘅 pin 狀態，plugin reload 後仍然記得。啟動時會先註冊「更多」入口，再向 Host 讀偏好；切換即時生效，唔使 reload DSH。
 
 會話內工作台嘅頁首會顯示工作區名稱與解析後的儲存庫根目錄，讓你知道正在操作哪個儲存庫。Git 工作台只會讀寫那個儲存庫；所有動作都作用於解析出的根目錄。沒有資料夾選擇器、clone 或「開啟其他專案」的功能。
 
@@ -390,7 +431,7 @@ clean up after themselves.
 - **分支**：切換本機分支，或從 `HEAD` 或所選 commit 建立並切換新分支。工作區有未提交改動時，切換前會先確認；Host 會在切換前重新檢查工作區，未確認的 dirty 切換會被拒絕，避免過期快照跳過確認；若 Git 會覆蓋這些改動則會拒絕並說明原因。分支名稱會先以 `git check-ref-format` 驗證。
 - **同步**：Fetch 會取得遠端更新並 prune 失效的遠端追蹤 refs，且使用只寫入 `refs/remotes/<remote>/*` 的明確 refspec，不讓儲存庫的 fetch 設定移動或刪除本機分支；Pull 只允許快進，分支已分岔時會回報，不會建立 merge 或 rebase；Push 只有在介面中明確確認後，才會把目前分支送到設定的上游分支，對話框會列出分支、上游與領先的 commit 數（沒有領先時會說明）；確認會綁定當下的分支、上游與 `HEAD`，若送出前儲存庫有變動會拒絕並要求重新確認。Pull 與 Push 需要已切換到本機分支並設定上游分支。沒有強制推送，也不能自訂 refspec；Push 會停用 follow-tags、submodule recursion、mirror 與強制更新，避免設定令額外 refs 被發佈。
 - **簽章與認證**：最近 commit 的簽章驗證狀態、實際生效的簽章設定、`credential.helper` 名稱，以及遠端名稱、協定與主機（移除 URL 中的使用者資訊）。helper 的參數與 inline `!command` 不會顯示，只顯示執行檔名稱。工作台本身唔會讀取 credential helper 儲存區或 OS keychain，亦唔會顯示 token 或私鑰。
-- **左側 → Git 工作台設定**：獨立全頁設定畫面，唔係會話內工作台嘅副本，亦唔需要 Session。設定頁首有 sliders 圖示同 **返回對話**（經 DSH layout 返對話）；hero 顯示本機儲存與已儲存數量；兩個分頁：**Realm 認證**（憑證卡片、狀態、編輯／移除、右側新增／編輯表單）同 **安全與範圍**（fetch／pull／push 請求路徑、四個說明卡、設定與儲存庫操作嘅界線）。可新增／更新／移除 HTTPS realm 認證（realm 主機、使用者名稱、token 或密碼）；秘密只寫、唔會列出或預填；移除前會確認。窄版會變單欄、分頁全寬、設定頁獨立捲動。
+- **左側 → Git 工作台設定**：獨立全頁設定畫面，唔係會話內工作台嘅副本，亦唔需要 Session。設定頁首有 sliders 圖示同 **返回對話**（經 DSH layout 返對話）；hero 顯示本機儲存與已儲存數量；兩個分頁：**Realm 認證**（憑證卡片、狀態、編輯／移除、右側新增／編輯表單）同 **安全與範圍**（fetch／pull／push 請求路徑、四個說明卡、設定與儲存庫操作嘅界線）。另有 **入口位置** 卡：兩個 radio 選項「收在『更多』」／「放在側欄」，經 `uiSettingsGet`／`uiSettingsUpdate` RPC 儲存。側欄「更多」嗰列自帶只用 `--dsw-alias-*` tokens 嘅 CSS；click 時先 `onDismiss()`，再用 `layout.selectPanel('git-workbench-settings')` 開設定面板（唔靠 More 嘅 `onOpen(id)`）。可新增／更新／移除 HTTPS realm 認證（realm 主機、使用者名稱、token 或密碼）；秘密只寫、唔會列出或預填；移除前會確認。窄版會變單欄、分頁全寬、設定頁獨立捲動。
 - **注意力提示**：有未提交改動時，側欄 **Changes** 會顯示琥珀色數量，唔喺 Changes 視圖時再加一個緩慢脈動圓點；History 與 Signatures & credentials 會顯示精簡嘅 **未提交改動** bar 同 **查看改動** 按鈕。有衝突時提示升級成紅色；進入 Changes 後，view bar 用彩色 pill 顯示衝突／未暫存／已暫存數量，group count badge 亦沿用同一層級。`prefers-reduced-motion` 下停用脈動動畫。
 
 ### 會更動儲存庫的動作
@@ -431,7 +472,7 @@ commit 與 push 會沿用儲存庫設定的 Git hooks（例如 `pre-commit`、`c
 1. 在 DSH 開啟 **Plugins → Add plugin**。
 2. 輸入這個 checkout 的絕對路徑或其 `link:` 規格：Windows 例如 `C:\Users\<you>\code\dsh-git-tools` 或 `link:C:\Users\<you>\code\dsh-git-tools`；macOS／Linux 例如 `/Users/<you>/code/dsh-git-tools` 或 `link:/Users/<you>/code/dsh-git-tools`。
 3. 安裝後，若 `dsh-git-tools` bundle 尚未啟用，請將它啟用。
-4. 開啟一個對話，選擇 **對話／軌跡** 旁的 **Git 工作台** 做儲存庫操作；左側欄嘅 **Git 工作台設定** 就係 HTTPS realm 認證嘅獨立設定頁。
+4. 開啟一個對話，選擇 **對話／軌跡** 旁的 **Git 工作台** 做儲存庫操作；**Git 工作台設定** 預設收喺左側欄「更多」選單，亦可喺設定頁「入口位置」移到側欄主列表。
 
 Add plugin 欄位需要絕對本機路徑或 `link:` 規格，相對路徑會被拒絕。套件名稱與 bundle id 仍是 `dsh-git-tools`。
 

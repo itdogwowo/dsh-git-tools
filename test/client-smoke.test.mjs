@@ -83,16 +83,21 @@ test('every locale dictionary has the same keys and the same placeholders', () =
   }
 })
 
-test('apply registers the sidebar entry and matching main panel, and all locale dictionaries', () => {
+test('apply registers the main panel and starts the settings entry inside More', () => {
   const { plugin } = loadBundle(fakeReact())
-  const calls = { locales: [], injections: [], registrations: [] }
+  const calls = { locales: [], injections: [], registrations: [], disposed: [] }
   const selectedPanels = []
+  const events = []
   let active = 'en'
   const ctx = {
     layout: {
       selectPanel(panelId) {
         selectedPanels.push(panelId)
+        events.push('panel:' + String(panelId))
       },
+    },
+    get(name) {
+      return name === 'layout' ? ctx.layout : undefined
     },
     locale: {
       register(ns, localeId, dict) {
@@ -110,7 +115,7 @@ test('apply registers the sidebar entry and matching main panel, and all locale 
       },
       register(options, component) {
         calls.registrations.push({ options, component })
-        return () => {}
+        return () => { calls.disposed.push(options.name) }
       },
     },
     effect(fn) {
@@ -120,39 +125,69 @@ test('apply registers the sidebar entry and matching main panel, and all locale 
 
   plugin.apply(ctx)
 
-  assert.deepEqual(calls.injections, ['main', 'sidebar.panellist', 'conversation.view'])
+  assert.deepEqual(calls.injections, ['main', 'conversation.view', 'sidebar.panellist.actions'])
   assert.deepEqual(calls.locales.map((entry) => entry.localeId).sort(), ['en', 'zh', 'zh-CN', 'zh-Hans', 'zh-TW', 'zh-HK', 'zh-Hant'].sort())
   assert.ok(calls.locales.every((entry) => entry.ns === 'dsh-git-tools'))
 
   const main = calls.registrations.find((entry) => entry.options.name === 'main')
-  const sidebar = calls.registrations.find((entry) => entry.options.name === 'sidebar.panellist')
   const view = calls.registrations.find((entry) => entry.options.name === 'conversation.view')
+  const more = calls.registrations.find((entry) => entry.options.name === 'sidebar.panellist.actions')
   assert.ok(main)
-  assert.ok(sidebar)
   assert.ok(view)
+  assert.ok(more)
+  assert.equal(calls.registrations.some((entry) => entry.options.name === 'sidebar.panellist'), false)
   assert.equal(main.options.key, 'git-workbench-settings')
   assert.equal(main.options.locale, 'dsh-git-tools')
-  assert.equal(sidebar.options.id, 'git-workbench-settings')
-  assert.equal(typeof sidebar.options.order, 'number')
-  assert.equal(typeof sidebar.options.label, 'function')
-  assert.equal(sidebar.options.label(), 'Git workbench settings')
+  assert.equal(more.options.id, 'git-workbench-settings:entry')
+  assert.equal(more.options.order, -10)
+  assert.equal(more.options.locale, 'dsh-git-tools')
+  assert.equal(more.component, plugin.__test.SidebarMoreEntry)
   assert.equal(typeof main.options.inject, 'function')
   const injected = main.options.inject()
   assert.equal(typeof injected.onBackToChat, 'function')
   injected.onBackToChat()
   assert.deepEqual(selectedPanels, [null])
   assert.equal(typeof main.component, 'function')
-  assert.equal(typeof sidebar.component, 'function')
   assert.notEqual(main.component, view.component)
   assert.equal(main.component, plugin.__test.MainGitSettingsPage)
-  assert.equal(sidebar.component, plugin.__test.SettingsGlyph)
-  assert.notEqual(sidebar.component, plugin.__test.GitWorkbenchIcon)
   assert.equal(view.options.id, 'git-workbench')
   assert.equal(view.options.order, 20)
   assert.equal(view.options.locale, 'dsh-git-tools')
   assert.equal(view.options.label(), 'Git workbench')
   assert.equal(typeof view.component, 'function')
 
+  // Default placement: a role="menuitem" row inside the sidebar More menu.
+  events.length = 0
+  const moreTree = more.component({
+    t: ctx.locale.bind('dsh-git-tools'),
+    onDismiss: () => events.push('dismiss'),
+  })
+  const moreNodes = flattenTree(moreTree)
+  const moreStyle = moreNodes.find((node) => node.type === 'style')
+  assert.ok(moreStyle)
+  assert.match(moreStyle.children[0], /\.gst-moreRow \{/)
+  assert.match(moreStyle.children[0], /--dsw-alias-label-primary/)
+  assert.equal(moreStyle.children[0].includes('--gst-'), false)
+  const moreButton = moreNodes.find((node) => node.type === 'button' && node.props.role === 'menuitem')
+  assert.ok(moreButton)
+  assert.match(nodeText(moreButton), /Git workbench settings/)
+  moreButton.props.onClick()
+  assert.deepEqual(events, ['dismiss', 'panel:git-workbench-settings'])
+  assert.equal(plugin.__test.getSidebarPlacement(), 'more')
+
+  // Moving to its own sidebar row disposes the More row and registers the icon entry.
+  plugin.__test.setSidebarPlacement('sidebar')
+  assert.equal(plugin.__test.getSidebarPlacement(), 'sidebar')
+  assert.ok(calls.disposed.includes('sidebar.panellist.actions'))
+  const sidebar = calls.registrations.filter((entry) => entry.options.name === 'sidebar.panellist').at(-1)
+  assert.ok(sidebar)
+  assert.equal(sidebar.options.id, 'git-workbench-settings')
+  assert.equal(sidebar.options.order, 26)
+  assert.equal(sidebar.options.locale, 'dsh-git-tools')
+  assert.equal(typeof sidebar.options.label, 'function')
+  assert.equal(sidebar.options.label(), 'Git workbench settings')
+  assert.equal(sidebar.component, plugin.__test.SettingsGlyph)
+  assert.notEqual(sidebar.component, plugin.__test.GitWorkbenchIcon)
   const icon = sidebar.component({ size: 16, active: true })
   assert.equal(icon.type, 'svg')
   assert.equal(icon.props.width, 16)
@@ -162,6 +197,68 @@ test('apply registers the sidebar entry and matching main panel, and all locale 
   assert.equal(sidebar.options.label(), 'Git 工作台設定')
   assert.equal(view.options.label(), 'Git 工作台')
   assert.equal(ctx.locale.bind('dsh-git-tools')('tab.history'), '歷史')
+
+  // Moving back re-disposes the sidebar row and reuses the single main panel.
+  plugin.__test.setSidebarPlacement('more')
+  assert.equal(plugin.__test.getSidebarPlacement(), 'more')
+  assert.ok(calls.disposed.includes('sidebar.panellist'))
+  assert.equal(calls.registrations.filter((entry) => entry.options.name === 'main').length, 1)
+  assert.equal(calls.registrations.filter((entry) => entry.options.name === 'sidebar.panellist.actions').length, 2)
+})
+
+test('apply starts in More and follows the persisted sidebar placement from the Host', async () => {
+  const originalWindow = globalThis.window
+  const originalFetch = globalThis.fetch
+  const requests = []
+  globalThis.window = {}
+  globalThis.fetch = async (url, init) => {
+    requests.push({ url, body: JSON.parse(init.body) })
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, value: { sidebarPlacement: 'sidebar' } }),
+    }
+  }
+  try {
+    const { plugin } = loadBundle(fakeReact())
+    const calls = { injections: [], registrations: [], disposed: [] }
+    const ctx = {
+      layout: { selectPanel() {} },
+      get(name) {
+        return name === 'layout' ? ctx.layout : undefined
+      },
+      locale: {
+        register() { return () => {} },
+        bind() { return (key, params) => interpolate(plugin.__dicts.en[key] ?? key, params) },
+      },
+      slots: {
+        inject(slotName, callback) {
+          calls.injections.push(slotName)
+          return callback()
+        },
+        register(options, component) {
+          calls.registrations.push({ options, component })
+          return () => { calls.disposed.push(options.name) }
+        },
+      },
+      effect(fn) {
+        return fn()
+      },
+    }
+    plugin.apply(ctx)
+    assert.equal(plugin.__test.getSidebarPlacement(), 'more')
+    assert.equal(calls.registrations.some((entry) => entry.options.name === 'sidebar.panellist'), false)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.deepEqual(requests.map((entry) => entry.url), ['/api/dsh-git-tools/rpc'])
+    assert.deepEqual(requests[0].body, { op: 'uiSettingsGet' })
+    assert.equal(plugin.__test.getSidebarPlacement(), 'sidebar')
+    assert.ok(calls.disposed.includes('sidebar.panellist.actions'))
+    assert.equal(calls.registrations.filter((entry) => entry.options.name === 'sidebar.panellist').length, 1)
+  } finally {
+    if (originalWindow === undefined) delete globalThis.window
+    else globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  }
 })
 
 test('the retained-Session selector picks the Session marked by the main view', () => {
@@ -608,6 +705,7 @@ function settingsState(overrides = {}) {
     realm: '', username: '', secret: '', secretVisible: false, editingId: null,
     saving: false, deletingId: null, formError: null, notice: null, removeItem: null,
     deleteError: null, section: 'credentials', pendingBack: false,
+    placement: 'more', placementSaving: false,
     ...overrides,
   }
   return [
@@ -615,6 +713,7 @@ function settingsState(overrides = {}) {
     state.realm, state.username, state.secret, state.secretVisible, state.editingId,
     state.saving, state.deletingId, state.formError, state.notice, state.removeItem, state.deleteError,
     state.section, state.pendingBack,
+    state.placement, state.placementSaving,
   ]
 }
 
@@ -794,6 +893,91 @@ test('GitSettingsPage has a separate Security & scope tab that explains the cred
   tabs[0].props.onKeyDown({ key: 'Enter', preventDefault() { prevented += 1 } })
   assert.equal(prevented, 4)
   assert.equal(typeof tabs[0].props.onClick, 'function')
+})
+
+test('GitSettingsPage has an Entry position radio group that saves the placement', async () => {
+  const initial = loadHydrated(settingsState())
+  const t = makeT(initial.plugin)
+  const nodes = flattenTree(initial.plugin.__test.GitSettingsPage({ t }))
+  const card = nodes.find((node) => node.props?.className === 'gst-settingsCard gst-placementCard')
+  assert.ok(card)
+  assert.ok(nodes.some((node) => node.props?.role === 'radiogroup'))
+  const radios = nodes.filter((node) => node.type === 'button' && node.props.role === 'radio')
+  assert.equal(radios.length, 2)
+  assert.equal(radios[0].props.id, 'gst-placement-option-more')
+  assert.equal(radios[0].props['aria-checked'], true)
+  assert.equal(radios[0].props.tabIndex, 0)
+  assert.equal(radios[1].props.id, 'gst-placement-option-sidebar')
+  assert.equal(radios[1].props['aria-checked'], false)
+  assert.equal(radios[1].props.tabIndex, -1)
+  assert.match(nodeText(radios[0]), new RegExp(t('placement.more')))
+  assert.match(nodeText(radios[0]), new RegExp(t('placement.moreNote')))
+  assert.match(nodeText(radios[1]), new RegExp(t('placement.sidebar')))
+  assert.match(nodeText(radios[1]), new RegExp(t('placement.sidebarNote')))
+
+  const styled = loadHydrated(settingsState({ placement: 'sidebar' }))
+  const styledRadios = flattenTree(styled.plugin.__test.GitSettingsPage({ t: makeT(styled.plugin) }))
+    .filter((node) => node.type === 'button' && node.props.role === 'radio')
+  assert.equal(styledRadios[0].props['aria-checked'], false)
+  assert.equal(styledRadios[1].props['aria-checked'], true)
+
+  const originalFetch = globalThis.fetch
+  const requests = []
+  globalThis.fetch = async (url, init) => {
+    requests.push({ url, body: JSON.parse(init.body) })
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, value: { sidebarPlacement: 'sidebar' } }),
+    }
+  }
+  try {
+    const live = loadHydrated(settingsState())
+    const liveT = makeT(live.plugin)
+    const liveRadios = flattenTree(live.plugin.__test.GitSettingsPage({ t: liveT }))
+      .filter((node) => node.type === 'button' && node.props.role === 'radio')
+    liveRadios[1].props.onClick()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0].url, '/api/dsh-git-tools/rpc')
+    assert.deepEqual(requests[0].body, { op: 'uiSettingsUpdate', sidebarPlacement: 'sidebar' })
+    assert.equal(live.plugin.__test.getSidebarPlacement(), 'sidebar')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+
+  const staleFetch = globalThis.fetch
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ ok: false, error: { code: 'bad-input', message: 'Unknown operation.' } }),
+  })
+  try {
+    const stale = loadHydrated(settingsState())
+    const staleT = makeT(stale.plugin)
+    const staleRadios = flattenTree(stale.plugin.__test.GitSettingsPage({ t: staleT }))
+      .filter((node) => node.type === 'button' && node.props.role === 'radio')
+    staleRadios[1].props.onClick()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.equal(stale.plugin.__test.getSidebarPlacement(), 'more')
+  } finally {
+    globalThis.fetch = staleFetch
+  }
+
+  const outdated = loadHydrated(settingsState({
+    notice: { tone: 'error', code: 'ui-settings-outdated', raw: '' },
+  }))
+  const outdatedNodes = flattenTree(outdated.plugin.__test.GitSettingsPage({ t: makeT(outdated.plugin) }))
+  const banner = outdatedNodes.find((node) => node.props?.feedback?.code === 'ui-settings-outdated')
+  assert.ok(banner)
+  assert.equal(banner.props.feedback.tone, 'error')
+  assert.equal(banner.props.feedback.raw, '')
+
+  const saving = loadHydrated(settingsState({ placementSaving: true }))
+  const savingRadios = flattenTree(saving.plugin.__test.GitSettingsPage({ t: makeT(saving.plugin) }))
+    .filter((node) => node.type === 'button' && node.props.role === 'radio')
+  assert.equal(savingRadios.every((node) => node.props.disabled === true), true)
+  assert.equal(savingRadios.every((node) => typeof node.props.onKeyDown === 'function'), true)
 })
 
 test('GitSettingsPage guards an unsaved credential draft before returning to chat', () => {

@@ -1,8 +1,8 @@
 {
   "name": "dsh-git-tools",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
-  "description": "Session-scoped Git workbench for DeepSeek Harness: history, stage/unstage and commit, branches, fetch, fast-forward-only pull, confirmation-gated push, signature status, and a dedicated settings main panel for HTTPS realm credentials.",
+  "description": "Session-scoped Git workbench for DeepSeek Harness: history, stage/unstage and commit, branches, fetch, fast-forward-only pull, confirmation-gated push, signature status, and a dedicated settings main panel for HTTPS realm credentials with configurable sidebar placement (More menu or its own sidebar row).",
   "license": "MIT",
   "type": "module",
   "main": "./lib/index.js",
