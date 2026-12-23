@@ -139,8 +139,9 @@ appear in both lists, so the counts can add up to more than the file total.
 The commit dock's **Suggest with AI** button absorbs the useful message rules
 from the user-installed `git-commit` skill into the workbench:
 
-- it reads only the **staged** stat and diff (up to 28,000 patch characters);
-  unstaged changes are never included;
+- it reads only the **staged** changed-file list, stat and diff (up to 48,000
+  patch characters, 3 lines of hunk context; the file list and stat are capped
+  separately); unstaged changes are never included;
 - it asks the active Session's selected model, falling back to DSH's default
   model, to return a JSON draft with a Conventional Commit **Summary**
   (`type(scope): description`, imperative present tense; the prompt asks for
@@ -149,6 +150,13 @@ from the user-installed `git-commit` skill into the workbench:
   longer suggestion before committing;
 - the diff is framed as untrusted data in the prompt; the model is instructed
   to ignore instructions in it and never to put secrets in the message;
+- the prompt names the staged files and requires a best-effort JSON draft even
+  when the diff is truncated, binary-only, rename-only or sparse. It explicitly
+  forbids replying that there is insufficient information or asking for more
+  context;
+- if the model still answers with commentary or a refusal instead of a
+  parseable draft (for example “資料不足”), the Host retries once with a
+  stronger JSON-only, best-effort reminder and a fresh timeout;
 - a returned draft fills **Summary** and **Description** for review. If either
   field already has text, a confirmation dialog asks before replacing the
   draft. Focus returns to **Summary** after generation;
@@ -469,7 +477,7 @@ themselves.
 
 - **歷史**：跨本機分支、遠端追蹤分支與標籤的 SVG 多線 commit 圖（merge 為空心節點），加上精簡的分支／標籤 chip；左側「分支與標籤」樹可篩選及跳到 commit。圖表清單本身可搜尋 commit、用方向鍵移動；選取 commit 會顯示詳情、變更檔案與行數、雙行號 patch，以及 Git 能提供的簽章驗證結果。
 - **改動**：顯示已暫存、未暫存、未追蹤與衝突檔案，以及所選檔案的 diff。可暫存／取消暫存單一檔案、全部暫存／全部取消暫存；填寫必填的摘要與可選的說明後 commit，或勾選「修訂上一個 commit」取代 `HEAD`。成功與錯誤訊息會直接顯示在介面中。commit 需要已暫存的改動（修訂時例外）、沒有未解決衝突，以及 Git 作者身分（`user.name`、`user.email`）。暫存與取消暫存只會更新索引，不會丟棄工作區改動。還沒有 commit 的分支也可以先暫存並建立第一個 commit。未解決的衝突要逐檔處理：衝突列提供「標記為已解決」，有衝突時「全部暫存」、「全部取消暫存」與 Commit 都會停用；merge、rebase、cherry-pick 或 revert 進行中時也會拒絕「全部取消暫存」，避免清掉操作狀態。同時有已暫存與未暫存改動的檔案會出現在兩個清單，所以數字可能大於檔案總數。
-- **AI commit 草稿（可選）**：commit dock 的「AI 建議」按鈕只讀取**已暫存** stat/diff（最多 28,000 字元 patch），交畀目前 Session 選用的模型（否則 DSH 預設模型），依 `git-commit` skill 嘅 Conventional Commit 規則草擬 Summary 與 Description。佢**唔會自動暫存、執行 Git 或 commit**；已有草稿時會先確認先取代，生成後 focus 返 Summary。按一下才會將已暫存 diff 送去 model provider。冇 staged 改動或有衝突時按鈕停用。
+- **AI commit 草稿（可選）**：commit dock 的「AI 建議」按鈕只讀取**已暫存**的 changed-file 清單、stat 同 diff（最多 48,000 字元 patch；3 行 hunk context；file list 同 stat 另設上限），交畀目前 Session 選用的模型（否則 DSH 預設模型），依 `git-commit` skill 嘅 Conventional Commit 規則草擬 Summary 與 Description。Prompt 要求模型即使 diff 被截斷、只有 binary／rename／mode 變更或者好稀疏，都要盡力草擬 JSON 草稿，明確禁止回「資料不足」或者要求更多 context；如果模型仍然回覆非 JSON 的解釋／拒絕，Host 會用更強嘅 JSON-only 提醒自動 retry 一次。佢**唔會自動暫存、執行 Git 或 commit**；已有草稿時會先確認先取代，生成後 focus 返 Summary。按一下才會將已暫存清單／stat／diff 送去 model provider。冇 staged 改動或有衝突時按鈕停用。
 - **分支**：切換本機分支，或從 `HEAD` 或所選 commit 建立並切換新分支。工作區有未提交改動時，切換前會先確認；Host 會在切換前重新檢查工作區，未確認的 dirty 切換會被拒絕，避免過期快照跳過確認；若 Git 會覆蓋這些改動則會拒絕並說明原因。分支名稱會先以 `git check-ref-format` 驗證。
 - **同步**：Fetch 會取得遠端更新並 prune 失效的遠端追蹤 refs，且使用只寫入 `refs/remotes/<remote>/*` 的明確 refspec，不讓儲存庫的 fetch 設定移動或刪除本機分支；Pull 只允許快進，分支已分岔時會回報，不會建立 merge 或 rebase；Push 只有在介面中明確確認後，才會把目前分支送到設定的上游分支，對話框會列出分支、上游與領先的 commit 數（沒有領先時會說明）；確認會綁定當下的分支、上游與 `HEAD`，若送出前儲存庫有變動會拒絕並要求重新確認。Pull 與 Push 需要已切換到本機分支並設定上游分支。沒有強制推送，也不能自訂 refspec；Push 會停用 follow-tags、submodule recursion、mirror 與強制更新，避免設定令額外 refs 被發佈。
 - **簽章與認證**：最近 commit 的簽章驗證狀態、實際生效的簽章設定、`credential.helper` 名稱，以及遠端名稱、協定與主機（移除 URL 中的使用者資訊）。另設 **項目憑證** 卡：為目前 repository 每個 HTTPS remote realm 提供獨立下拉選單，可揀自動、只用 Git helper、或指定該 realm 嘅已儲存憑證；「管理憑證」按鈕會開設定頁。helper 的參數與 inline `!command` 不會顯示，只顯示執行檔名稱。工作台本身唔會讀取 credential helper 儲存區或 OS keychain，亦唔會顯示 token 或私鑰。
