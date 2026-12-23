@@ -12,6 +12,7 @@ import {
   deleteRealmCredential,
   listRealmCredentials,
   normalizeRealm,
+  resolveCredentialForRealm,
   saveRealmCredential,
 } from '../lib/credentials.js'
 import { buildCredentialHelperEnv, credentialEnvForRemote } from '../lib/git.js'
@@ -54,27 +55,32 @@ test('normalizeRealm accepts hosts and origins, canonicalising case and default 
   }
 })
 
-test('realm credentials live in DSH records, update without a new secret, and never list secrets', async () => {
+test('named credentials live in DSH records, update without a new secret, and never list secrets', async () => {
   const service = makeCredentialService()
   const saved = await saveRealmCredential(service, {
-    realm: 'https://GitHub.com/', username: ' alice ', secret: 'token-1',
+    label: ' Work GitHub ', realm: 'https://GitHub.com/', username: ' alice ', secret: 'token-1',
   })
-  const id = credentialIdForRealm('github.com')
-  assert.equal(id.startsWith('realm-'), true)
-  assert.deepEqual(saved, { id, realm: 'github.com', username: 'alice', hasSecret: true })
+  const id = saved.id
+  assert.equal(id.startsWith('cred-'), true)
+  assert.deepEqual(saved, { id, label: 'Work GitHub', realm: 'github.com', username: 'alice', hasSecret: true })
   assert.equal(credentialRecordKey(id), 'dsh-git-tools/' + id)
-  assert.equal(service.records.get('dsh-git-tools/' + id).kind, 'grant')
+  const stored = service.records.get('dsh-git-tools/' + id)
+  assert.equal(stored.kind, 'grant')
+  assert.deepEqual(stored.payload, {
+    version: 2, label: 'Work GitHub', realm: 'github.com', username: 'alice', secret: 'token-1',
+  })
 
   const listed = await listRealmCredentials(service)
   assert.deepEqual(listed, {
     supported: true,
-    items: [{ id, realm: 'github.com', username: 'alice', hasSecret: true }],
+    items: [{ id, label: 'Work GitHub', realm: 'github.com', username: 'alice', hasSecret: true }],
   })
   assert.equal(JSON.stringify(listed).includes('token-1'), false)
 
-  await saveRealmCredential(service, { realm: 'github.com', username: 'bob', secret: '' })
+  await saveRealmCredential(service, { id, label: '', realm: 'github.com', username: 'bob', secret: '' })
   assert.deepEqual(await credentialForRealm(service, 'github.com'), { username: 'bob', secret: 'token-1' })
   assert.equal(JSON.stringify(await listRealmCredentials(service)).includes('token-1'), false)
+  assert.equal((await listRealmCredentials(service)).items[0].label, '')
 
   await assert.rejects(
     () => saveRealmCredential(service, { realm: 'gitlab.example.com', username: 'bob', secret: '' }),
@@ -91,6 +97,18 @@ test('realm credentials live in DSH records, update without a new secret, and ne
   await assert.rejects(
     () => saveRealmCredential(service, { realm: 'github.com', username: 'bad\u0085name', secret: 'x' }),
     (error) => error.code === 'invalid-username',
+  )
+  await assert.rejects(
+    () => saveRealmCredential(service, { realm: 'github.com', username: 'bob', secret: 'x', label: 'bad\nname' }),
+    (error) => error.code === 'invalid-label',
+  )
+  await assert.rejects(
+    () => saveRealmCredential(service, { id, realm: 'gitlab.example.com', username: 'bob', secret: '' }),
+    (error) => error.code === 'realm-mismatch',
+  )
+  await assert.rejects(
+    () => saveRealmCredential(service, { id: 'cred-00000000000000000000', realm: 'github.com', username: 'bob', secret: 'x' }),
+    (error) => error.code === 'credential-not-found',
   )
 
   await deleteRealmCredential(service, id)
@@ -110,6 +128,58 @@ test('credential listing ignores foreign or corrupt records and reports an unava
   assert.deepEqual(await listRealmCredentials(undefined), { supported: false, items: [] })
   await assert.rejects(() => saveRealmCredential(undefined, { realm: 'github.com', username: 'a', secret: 'b' }),
     (error) => error.code === 'credentials-unavailable')
+})
+
+test('multiple credentials may share one realm and selection follows override, default, then a unique match', async () => {
+  const service = makeCredentialService()
+  const first = await saveRealmCredential(service, {
+    label: 'Personal', realm: 'github.com', username: 'alice', secret: 'token-a',
+  })
+  const second = await saveRealmCredential(service, {
+    label: 'Work', realm: 'github.com', username: 'alice-work', secret: 'token-b',
+  })
+  const otherHost = await saveRealmCredential(service, {
+    label: 'GitLab', realm: 'gitlab.example.com', username: 'alice', secret: 'token-c',
+  })
+  assert.notEqual(first.id, second.id)
+  assert.equal((await listRealmCredentials(service)).items.filter((item) => item.realm === 'github.com').length, 2)
+  // Ambiguous without a default or project override: never guess a token.
+  assert.equal(await credentialForRealm(service, 'github.com'), undefined)
+  assert.equal(await resolveCredentialForRealm(service, 'github.com', {}), undefined)
+  assert.deepEqual(
+    await resolveCredentialForRealm(service, 'github.com', { defaultCredentialId: second.id }),
+    { username: 'alice-work', secret: 'token-b' },
+  )
+  assert.deepEqual(
+    await resolveCredentialForRealm(service, 'github.com', { override: first.id, defaultCredentialId: second.id }),
+    { username: 'alice', secret: 'token-a' },
+  )
+  assert.equal(await resolveCredentialForRealm(service, 'github.com', { override: 'none', defaultCredentialId: second.id }), undefined)
+  // A credential for another realm is never selected for github.com.
+  assert.equal(await resolveCredentialForRealm(service, 'github.com', { override: otherHost.id }), undefined)
+  assert.deepEqual(await resolveCredentialForRealm(service, 'github.com', { override: 'cred-00000000000000000000' }), undefined)
+  // Only one credential for gitlab.example.com: automatic fallback works.
+  assert.deepEqual(await resolveCredentialForRealm(service, 'gitlab.example.com', {}), { username: 'alice', secret: 'token-c' })
+})
+
+test('legacy realm records remain readable, editable in place, and still imported into the new listing', async () => {
+  const service = makeCredentialService()
+  const legacyId = credentialIdForRealm('github.com')
+  service.records.set('dsh-git-tools/' + legacyId, {
+    kind: 'grant',
+    payload: { version: 1, realm: 'github.com', username: 'legacy', secret: 'old-secret' },
+  })
+  assert.deepEqual(await listRealmCredentials(service), {
+    supported: true,
+    items: [{ id: legacyId, label: '', realm: 'github.com', username: 'legacy', hasSecret: true }],
+  })
+  assert.deepEqual(await credentialForRealm(service, 'github.com'), { username: 'legacy', secret: 'old-secret' })
+  const updated = await saveRealmCredential(service, {
+    id: legacyId, label: 'Imported', realm: 'github.com', username: 'legacy', secret: '',
+  })
+  assert.equal(updated.id, legacyId)
+  assert.deepEqual(await credentialForRealm(service, 'github.com'), { username: 'legacy', secret: 'old-secret' })
+  assert.equal((await listRealmCredentials(service)).items[0].label, 'Imported')
 })
 
 test('the scoped credential helper returns credentials only to the matching host', () => {

@@ -112,6 +112,8 @@ test('uiSettings RPC operations need no Session and persist the preference', asy
   assert.equal(updated.res.statusCode, 200)
   assert.deepEqual(updated.json, { ok: true, value: { sidebarPlacement: 'sidebar' } })
   assert.deepEqual(JSON.parse(await readFile(settingsPath, 'utf8')), { sidebarPlacement: 'sidebar' })
+  const sameManager = await callRpc({ op: 'uiSettingsGet' }, { uiSettings: settings })
+  assert.deepEqual(sameManager.json, { ok: true, value: { sidebarPlacement: 'sidebar' } })
 
   const reloaded = createUiSettings({ settingsPath })
   const afterReload = await callRpc({ op: 'uiSettingsGet' }, { uiSettings: reloaded })

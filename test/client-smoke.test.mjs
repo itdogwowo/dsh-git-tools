@@ -697,7 +697,7 @@ function loadHydrated(values) {
   return loadBundle(react)
 }
 
-const SETTINGS_ITEM = { id: 'realm-aaaaaaaaaaaaaaaaaaaa', realm: 'github.com', username: 'alice', hasSecret: true }
+const SETTINGS_ITEM = { id: 'cred-aaaaaaaaaaaaaaaaaaaa', label: 'Work GitHub', realm: 'github.com', username: 'alice', hasSecret: true }
 
 function settingsState(overrides = {}) {
   const state = {
@@ -706,6 +706,8 @@ function settingsState(overrides = {}) {
     saving: false, deletingId: null, formError: null, notice: null, removeItem: null,
     deleteError: null, section: 'credentials', pendingBack: false,
     placement: 'more', placementSaving: false,
+    label: '', defaultCredentialId: null, defaultSaving: false,
+    customRealmChosen: false,
     ...overrides,
   }
   return [
@@ -714,6 +716,8 @@ function settingsState(overrides = {}) {
     state.saving, state.deletingId, state.formError, state.notice, state.removeItem, state.deleteError,
     state.section, state.pendingBack,
     state.placement, state.placementSaving,
+    state.label, state.defaultCredentialId, state.defaultSaving,
+    state.customRealmChosen,
   ]
 }
 
@@ -741,6 +745,7 @@ test('GitSettingsPage is a standalone settings screen with its own styles and na
   assert.match(text, new RegExp(t('settings.appTitle')))
   assert.match(text, /github\.com/)
   assert.match(text, /alice/)
+  assert.match(text, /Work GitHub/)
   assert.match(text, new RegExp(t('settings.footnote').slice(0, 20)))
   const tabs = nodes.filter((node) => node.type === 'button' && node.props.role === 'tab')
   assert.equal(tabs.length, 2)
@@ -775,25 +780,76 @@ test('GitSettingsPage is a standalone settings screen with its own styles and na
   assert.ok(secretLabel)
   assert.match(nodeText(secretLabel), new RegExp(t('settings.secretLabel')))
   assert.equal(flattenTree(secretLabel).some((node) => node.type === 'input' || node.type === 'button'), false)
+  const labelInput = nodes.find((node) => node.type === 'input' && node.props.name === 'credential-label')
+  assert.ok(labelInput)
+  assert.equal(labelInput.props.value, '')
+  assert.equal(labelInput.props.placeholder, t('settings.labelPlaceholder'))
   assert.ok(nodes.some((node) => node.type === 'button'
-    && node.props['aria-label'] === t('settings.editAction', { realm: 'github.com' })))
+    && node.props['aria-label'] === t('settings.editAction', { realm: plugin.__test.credentialOptionLabel(SETTINGS_ITEM) })))
   assert.ok(nodes.some((node) => node.type === 'button'
-    && node.props['aria-label'] === t('settings.removeAction', { realm: 'github.com' })))
+    && node.props['aria-label'] === t('settings.removeAction', { realm: plugin.__test.credentialOptionLabel(SETTINGS_ITEM) })))
   const submit = nodes.find((node) => node.type === 'button' && node.props.type === 'submit')
   assert.match(nodeText(submit), new RegExp(t('settings.save')))
 })
 
+test('GitSettingsPage offers common HTTPS hosts and still allows a free-form realm', () => {
+  const { plugin } = loadHydrated(settingsState())
+  const t = makeT(plugin)
+  const nodes = flattenTree(plugin.__test.GitSettingsPage({ t }))
+  const preset = nodes.find((node) => node.type === 'select' && node.props.id === 'gst-settings-realm-preset')
+  assert.ok(preset)
+  const options = flattenTree(preset).filter((node) => node.type === 'option')
+  assert.deepEqual(options.map((node) => node.props.value), ['', ...plugin.__test.COMMON_REALMS.map((entry) => entry.host), 'custom'])
+  for (const label of ['GitHub — github.com', 'GitLab — gitlab.com', 'Bitbucket — bitbucket.org', 'Gitee — gitee.com', 'Codeberg — codeberg.org', 'Azure DevOps — dev.azure.com']) {
+    assert.ok(options.some((node) => nodeText(node) === label), label)
+  }
+  assert.equal(preset.props.value, '')
+  assert.equal(typeof preset.props.onChange, 'function')
+  const hint = nodes.find((node) => node.props?.id === 'gst-settings-realm-preset-hint')
+  assert.match(nodeText(hint), /non-default ports are allowed/)
+  const realm = nodes.find((node) => node.type === 'input' && node.props.name === 'credential-realm')
+  assert.equal(realm.props.id, 'gst-settings-realm')
+  assert.equal(realm.props.readOnly, false)
+
+  assert.equal(plugin.__test.realmPresetOf(''), '')
+  assert.equal(plugin.__test.realmPresetOf('github.com'), 'github.com')
+  assert.equal(plugin.__test.realmPresetOf(' HTTPS://GitLab.com/ '), 'gitlab.com')
+  assert.equal(plugin.__test.realmPresetOf('git.example.com:8443'), 'custom')
+
+  const matched = loadHydrated(settingsState({ realm: 'gitee.com' }))
+  const matchedSelect = flattenTree(matched.plugin.__test.GitSettingsPage({ t: makeT(matched.plugin) }))
+    .find((node) => node.type === 'select' && node.props.id === 'gst-settings-realm-preset')
+  assert.equal(matchedSelect.props.value, 'gitee.com')
+  const custom = loadHydrated(settingsState({ realm: 'git.example.com:8443' }))
+  const customSelect = flattenTree(custom.plugin.__test.GitSettingsPage({ t: makeT(custom.plugin) }))
+    .find((node) => node.type === 'select' && node.props.id === 'gst-settings-realm-preset')
+  assert.equal(customSelect.props.value, 'custom')
+  const customMode = loadHydrated(settingsState({ customRealmChosen: true }))
+  const customModeSelect = flattenTree(customMode.plugin.__test.GitSettingsPage({ t: makeT(customMode.plugin) }))
+    .find((node) => node.type === 'select' && node.props.id === 'gst-settings-realm-preset')
+  assert.equal(customModeSelect.props.value, 'custom')
+
+  const editing = loadHydrated(settingsState({
+    editingId: SETTINGS_ITEM.id, label: 'Work GitHub', realm: 'github.com', username: 'alice',
+  }))
+  const editingNodes = flattenTree(editing.plugin.__test.GitSettingsPage({ t: makeT(editing.plugin) }))
+  assert.equal(editingNodes.some((node) => node.type === 'select' && node.props.id === 'gst-settings-realm-preset'), false)
+  assert.equal(editingNodes.find((node) => node.type === 'input' && node.props.name === 'credential-realm').props.readOnly, true)
+})
+
 test('GitSettingsPage switches the form into edit mode without ever prefilling the secret', () => {
   const { plugin } = loadHydrated(settingsState({
-    realm: 'github.com', username: 'alice', editingId: SETTINGS_ITEM.id,
+    label: 'Work GitHub', realm: 'github.com', username: 'alice', editingId: SETTINGS_ITEM.id,
   }))
   const t = makeT(plugin)
   const tree = plugin.__test.GitSettingsPage({ t })
   const nodes = flattenTree(tree)
   const realm = nodes.find((node) => node.type === 'input' && node.props.name === 'credential-realm')
+  const label = nodes.find((node) => node.type === 'input' && node.props.name === 'credential-label')
   const username = nodes.find((node) => node.type === 'input' && node.props.name === 'credential-username')
   const secret = nodes.find((node) => node.type === 'input' && node.props.name === 'credential-secret')
   assert.equal(realm.props.value, 'github.com')
+  assert.equal(label.props.value, 'Work GitHub')
   assert.equal(realm.props.readOnly, true)
   assert.equal(realm.props['aria-readonly'], 'true')
   assert.equal(username.props.value, 'alice')
@@ -978,6 +1034,155 @@ test('GitSettingsPage has an Entry position radio group that saves the placement
     .filter((node) => node.type === 'button' && node.props.role === 'radio')
   assert.equal(savingRadios.every((node) => node.props.disabled === true), true)
   assert.equal(savingRadios.every((node) => typeof node.props.onKeyDown === 'function'), true)
+})
+
+test('GitSettingsPage edits a named credential by id and remembers the default selector', async () => {
+  const second = { id: 'cred-bbbbbbbbbbbbbbbbbbbb', label: 'Personal', realm: 'github.com', username: 'alice-personal', hasSecret: true }
+  const withDefault = loadHydrated(settingsState({
+    items: [SETTINGS_ITEM, second], defaultCredentialId: SETTINGS_ITEM.id,
+  }))
+  const t = makeT(withDefault.plugin)
+  const nodes = flattenTree(withDefault.plugin.__test.GitSettingsPage({ t }))
+  const defaultSelect = nodes.find((node) => node.type === 'select' && node.props.id === 'gst-default-credential')
+  assert.ok(defaultSelect)
+  assert.equal(defaultSelect.props.value, SETTINGS_ITEM.id)
+  assert.deepEqual(
+    flattenTree(defaultSelect).filter((node) => node.type === 'option').map((node) => node.props.value),
+    ['', SETTINGS_ITEM.id, second.id],
+  )
+  assert.equal(nodes.filter((node) => node.props?.className === 'gst-credDefaultBadge').length, 1)
+  assert.match(nodeText(defaultSelect), /Work GitHub — alice · github\.com/)
+  assert.match(nodeText(defaultSelect), /Personal — alice-personal · github\.com/)
+  assert.match(nodeText(nodes.find((node) => node.props?.className === 'gst-credDefaultLabel')), /Default credential/)
+  assert.match(nodeText(nodes.find((node) => node.props?.id === 'gst-default-credential-hint')), /Used automatically/)
+
+  const originalFetch = globalThis.fetch
+  const requests = []
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body)
+    requests.push(body)
+    if (body.op === 'credentialSetDefault') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, value: { defaultCredentialId: body.id } }) }
+    }
+    if (body.op === 'credentialSave') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, value: { ...SETTINGS_ITEM, label: body.label } }) }
+    }
+    if (body.op === 'credentialList') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, value: { supported: true, items: [SETTINGS_ITEM, second], defaultCredentialId: second.id } }) }
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, value: {} }) }
+  }
+  try {
+    defaultSelect.props.onChange({ target: { value: second.id } })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.deepEqual(requests[0], { op: 'credentialSetDefault', id: second.id })
+
+    requests.length = 0
+    const editing = loadHydrated(settingsState({
+      items: [SETTINGS_ITEM, second], defaultCredentialId: SETTINGS_ITEM.id,
+      editingId: SETTINGS_ITEM.id, label: 'Work GitHub', realm: 'github.com', username: 'alice', secret: '',
+    }))
+    const editingNodes = flattenTree(editing.plugin.__test.GitSettingsPage({ t: makeT(editing.plugin) }))
+    const form = editingNodes.find((node) => node.type === 'form')
+    assert.ok(form)
+    form.props.onSubmit({ preventDefault() {} })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.deepEqual(requests[0], {
+      op: 'credentialSave', id: SETTINGS_ITEM.id, label: 'Work GitHub', realm: 'github.com', username: 'alice', secret: '',
+    })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('project credential helpers choose only same-realm credentials and explain automatic choices', () => {
+  const { plugin } = loadBundle(fakeReact())
+  const t = makeT(plugin)
+  const work = { id: 'cred-11111111111111111111', label: 'Work', realm: 'github.com', username: 'alice' }
+  const personal = { id: 'cred-22222222222222222222', label: 'Personal', realm: 'github.com', username: 'alice-personal' }
+  const gitlab = { id: 'cred-33333333333333333333', label: 'GitLab', realm: 'gitlab.example.com:8443', username: 'alice-gl' }
+  const credentials = [work, personal, gitlab]
+  assert.equal(plugin.__test.projectCredentialValue('github.com', {}, credentials), '')
+  assert.equal(plugin.__test.projectCredentialValue('github.com', { 'github.com': 'none' }, credentials), 'none')
+  assert.equal(plugin.__test.projectCredentialValue('github.com', { 'github.com': work.id }, credentials), work.id)
+  // A credential whose realm is different is treated as no override for this host.
+  assert.equal(plugin.__test.projectCredentialValue('github.com', { 'github.com': gitlab.id }, credentials), '')
+  assert.match(plugin.__test.projectCredentialAutoLabel(t, 'github.com', credentials, personal.id), /default: Personal/)
+  assert.match(plugin.__test.projectCredentialAutoLabel(t, 'gitlab.example.com:8443', credentials, personal.id), /only matching credential: GitLab/)
+  assert.match(plugin.__test.projectCredentialAutoLabel(t, 'none.example', credentials, null), /no saved credential/)
+  assert.match(plugin.__test.projectCredentialAutoLabel(t, 'github.com', [work, personal], null), /multiple credentials match/)
+  assert.match(plugin.__test.credentialOptionLabel(work), /Work — alice · github\.com/)
+  assert.match(plugin.__test.credentialOptionLabel({ ...work, label: '' }), /^alice — github\.com$/)
+})
+
+test('ProjectCredentialsCard offers one selector per HTTPS realm and saves the chosen credential', async () => {
+  const work = { id: 'cred-11111111111111111111', label: 'Work', realm: 'github.com', username: 'alice', hasSecret: true }
+  const personal = { id: 'cred-22222222222222222222', label: 'Personal', realm: 'github.com', username: 'alice-personal', hasSecret: true }
+  const gitlab = { id: 'cred-33333333333333333333', label: 'GitLab', realm: 'gitlab.example.com:8443', username: 'alice-gl', hasSecret: true }
+  const realms = [
+    { realm: 'github.com', remotes: [{ name: 'origin', directions: ['fetch', 'push'] }] },
+    { realm: 'gitlab.example.com:8443', remotes: [{ name: 'mirror', directions: ['fetch'] }] },
+  ]
+  const initial = [false, null, [work, personal, gitlab], personal.id, realms, { 'github.com': work.id, 'gitlab.example.com:8443': 'none' }, null, null, 0]
+  const base = fakeReact()
+  let index = 0
+  const react = {
+    ...base,
+    useState(value) {
+      const next = index < initial.length ? initial[index] : value
+      index += 1
+      return [next, () => {}]
+    },
+  }
+  const { plugin } = loadBundle(react)
+  const t = makeT(plugin)
+  const tree = plugin.__test.ProjectCredentialsCard({ t, sessionId: 's1', snapshot: { fetchedAt: 1 } })
+  const nodes = flattenTree(tree)
+  assert.ok(nodes.some((node) => node.props?.className === 'gst-projectAuthList'))
+  const selects = nodes.filter((node) => node.type === 'select' && String(node.props.className).includes('gst-projectAuthSelect'))
+  assert.equal(selects.length, 2)
+  assert.equal(selects[0].props.id, 'gst-project-auth-0')
+  assert.equal(selects[0].props.value, work.id)
+  assert.deepEqual(
+    flattenTree(selects[0]).filter((node) => node.type === 'option').map((node) => node.props.value),
+    ['', 'none', work.id, personal.id],
+  )
+  assert.match(nodeText(selects[0]), /Automatic — default: Personal/)
+  assert.match(nodeText(selects[0]), /Git helpers only/)
+  assert.match(nodeText(selects[0]), /Personal — alice-personal · github\.com \(default\)/)
+  assert.equal(selects[1].props.value, 'none')
+  assert.deepEqual(
+    flattenTree(selects[1]).filter((node) => node.type === 'option').map((node) => node.props.value),
+    ['', 'none', gitlab.id],
+  )
+  assert.match(nodeText(selects[1]), /Automatic — only matching credential: GitLab/)
+  assert.match(nodeText(tree), /origin \(fetch \/ push\)/)
+  assert.match(nodeText(tree), /mirror \(fetch\)/)
+  assert.match(nodeText(nodes.find((node) => String(node.props?.className).includes('gst-projectAuthManage'))), /Manage credentials/)
+
+  const originalFetch = globalThis.fetch
+  const requests = []
+  globalThis.fetch = async (url, init) => {
+    requests.push(JSON.parse(init.body))
+    return { ok: true, status: 200, json: async () => ({ ok: true, value: { overrides: {} } }) }
+  }
+  try {
+    selects[0].props.onChange({ target: { value: '' } })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.deepEqual(requests, [{ op: 'projectAuthSet', sessionId: 's1', realm: 'github.com', value: null }])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('AuthPanel includes project credentials only when a Session is available', () => {
+  const { plugin } = loadBundle(fakeReact())
+  const t = makeT(plugin)
+  const snapshot = { auth: { credentialHelpers: [], remotes: [], signing: {}, unknown: {} }, commits: [] }
+  const withSession = flattenTree(plugin.__test.AuthPanel({ t, snapshot, sessionId: 's1' }))
+  assert.ok(withSession.some((node) => node.type === plugin.__test.ProjectCredentialsCard))
+  const withoutSession = flattenTree(plugin.__test.AuthPanel({ t, snapshot }))
+  assert.equal(withoutSession.some((node) => node.type === plugin.__test.ProjectCredentialsCard), false)
 })
 
 test('GitSettingsPage guards an unsaved credential draft before returning to chat', () => {

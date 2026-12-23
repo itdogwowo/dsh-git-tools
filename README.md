@@ -9,11 +9,11 @@ It is reachable in two places:
 
 - the **Git workbench** tab beside **Chat / Trajectory** in the conversation view,
   which reads and writes the current Session's repository;
-- **Git workbench settings** — a separate, full-page settings screen for HTTPS
-  realm credentials. It does not read or change any repository and works without
-  a Session. By default its launcher is a row inside the left sidebar's **More**
-  menu; **Settings → Entry position** can move it to its own row in the sidebar
-  list instead.
+- **Git workbench settings** — a separate, full-page settings screen for named
+  HTTPS credentials (their shared default, and where the launcher lives). It does
+  not read or change any repository and works without a Session. By default its
+  launcher is a row inside the left sidebar's **More** menu; **Settings → Entry
+  position** can move it to its own row in the sidebar list instead.
 
 The two surfaces do different jobs and deliberately look different: the
 conversation workbench is a dense repository client, while the settings entry
@@ -66,8 +66,10 @@ scrolling panes.
   the staged stat/diff to the active Session's model (or DSH's default model)
   and fills **Summary** / **Description** with a Conventional Commit draft. It
   never stages or commits: review/edit the draft, then press **Commit**.
-- **Signatures & credentials** — a quiet read-only view of helper names, remote
-  hosts, signing policy, and recent signature checks.
+- **Signatures & credentials** — helper names, remote hosts, signing policy,
+  recent signature checks, and an interactive **Project credentials** card with
+  one credential selector per HTTPS remote realm of the current repository.
+  A **Manage credentials** button opens the settings screen.
 - **Left sidebar → Git workbench settings** — a dedicated main-panel settings
   screen, separate from the conversation workbench. It stores HTTPS realm
   credentials (realm host, username, token/password) in the DSH credential
@@ -224,11 +226,15 @@ it asks before leaving.
 
 The tabs split the screen by job:
 
-- **Realm credentials** — saved credentials as cards (globe glyph, realm host,
-  username, **Stored** pill, Edit / Remove), an inline add/edit form for realm
-  host, username and token/password, and a write-only footer note. Editing keeps
+- **Realm credentials** — named saved credentials as cards (globe glyph, name,
+  realm host, username, **Default** / **Stored** pills, Edit / Remove), a
+  **Default credential** selector, an inline add/edit form for name, realm host,
+  username and token/password, and a write-only footer note. Several credentials
+  may share a realm. The add form includes a **Quick pick** menu of common hosts
+  (GitHub, GitLab, Bitbucket, Gitee, Codeberg, Azure DevOps) while the realm
+  field still accepts any custom HTTPS host or non-default port. Editing keeps
   the realm read-only and leaves the secret blank to keep the existing value;
-  removing asks for confirmation.
+  removing asks for confirmation and clears default/project references.
 - **Security & scope** — the request path for fetch/pull/push, four plain-language
   cards (host scoping, kept out of Git config, write-only UI, settings vs
   repository actions), and the boundary note that History / changes / commits /
@@ -267,23 +273,51 @@ the More entry first, reads that preference, and switches immediately if it says
 safe More placement remains and an error is shown. DSH's built-in pin state is
 not used.
 
-It manages HTTPS realm credentials:
+#### Named credentials, a default, and per-project selection
 
-- enter a **realm** (`github.com`, `gitlab.example.com:8443`, or an
-  `https://` origin without a path), a **username**, and a **token/password**;
-- records live in DSH's credential service as `grant` records named
-  `dsh-git-tools/realm-<hash>`. The browser receives only `id`, `realm`,
-  `username`, and `hasSecret`; a saved secret is write-only and is never listed
-  or returned to the client;
-- editing can change the username without resending the secret; a non-empty
-  token replaces it. The realm is read-only while editing (add a new record
-  for another realm). Removing a record asks for confirmation;
-- **Fetch / Pull / Push** ask Git to use the matching record only for an
-  HTTPS remote whose host (and non-default port) equals the realm. The
-  credential is handed to Git through a temporary, host-and-protocol-checking
-  credential helper supplied in the child-process environment. A redirect to
-  another host or plain HTTP gets no credential, and SSH remotes or realms
-  without a record continue to use Git's configured helpers/SSH agent.
+Saved credentials are named entries: an optional **Name**, an HTTPS **realm
+host** (host plus optional non-default port), a username, and a write-only
+token/password. Several credentials may share one realm, so two accounts on the
+same host are possible. Use the **Default credential** selector in the Realm
+credentials card to pick the global fallback; the default row gets a **Default**
+badge. Saving the first credential makes it default automatically, editing keeps
+the realm read-only and leaving the token blank preserves the existing secret.
+When adding a credential, the **Quick pick** menu offers GitHub, GitLab,
+Bitbucket, Gitee, Codeberg, and Azure DevOps. Choosing one fills the Realm host
+field; choosing **Custom host…** focuses that field so any HTTPS host (for
+example a self-managed `git.example.com:8443`) can be typed freely.
+
+In the conversation workbench, open **Signatures & credentials → Project
+credentials**. The card lists every HTTPS realm used by the repository's
+configured remotes (fetch and push URLs are checked separately and grouped, for
+example `origin (fetch / push)`), with a selector per realm:
+
+- **Automatic** — use the default credential when its realm matches, otherwise
+  the only saved credential for this realm. If several match and none is the
+  default, no credential is guessed.
+- **Git helpers only** — never supply a plugin credential for this realm.
+- one of the matching saved credentials — overrides the default for this
+  project and realm.
+
+Selecting saves immediately through `projectAuthGet` / `projectAuthSet`.
+Choices are stored per repository (keyed by a hash of its resolved root, never a
+path sent by the browser) and per realm in
+`~/.dsh/cache/dsh-git-tools/auth-settings.json`. Different addresses are
+independent: a credential whose realm is another host is never offered for, or
+sent to, this realm. `credentialSetDefault` changes the global default, and
+deleting a credential clears references to it.
+
+**Fetch / Pull / Push** resolve the credential for each HTTPS remote realm in
+this order: project override → default credential when its realm matches → the
+only saved credential for the realm → Git's own helpers. A project override of
+`none` stops before the default/automatic fallbacks. The chosen credential is
+handed to Git through a temporary host-and-protocol-checking credential helper
+in the child-process environment; a redirect to another host or plain HTTP gets
+nothing, and SSH remotes continue to use Git's configured helpers/SSH agent.
+Legacy `dsh-git-tools/realm-<hash>` records stay listed, editable and usable;
+new credentials use `dsh-git-tools/cred-<random>` records. The browser receives
+only `id`, `label`, `realm`, `username`, `hasSecret`, plus the default/override
+ids; secrets never leave the Host.
 
 ## What changes the repository
 
@@ -328,13 +362,20 @@ operation, or reject it.
   whether signing keys or allowed-signers files are configured. Helper
   arguments, inline shell helpers, and signing-key paths are omitted from the
   snapshot.
-- Realm credentials are stored only as plugin-owned DSH credential records.
-  The credentials RPC never returns a saved secret; the Host reads the matching
-  record just before an HTTPS network command and passes it to a scoped Git
-  credential helper through the child process environment (not command
-  arguments). The helper answers only Git's matching host. Repository hooks
-  inherit that child environment during the network command, so only use
-  trusted repositories.
+- HTTPS credentials are stored only as plugin-owned DSH credential records
+  (`dsh-git-tools/cred-<random>` for new entries; legacy
+  `dsh-git-tools/realm-<hash>` records are still read). The credentials RPC
+  never returns a saved secret. Default and per-project override ids live in
+  `~/.dsh/cache/dsh-git-tools/auth-settings.json` under a hashed repository key
+  and realm; that file contains no secrets. Just before an HTTPS network command
+  the Host resolves the project override → matching default → only matching
+  credential for that exact realm, and passes the chosen credential to a scoped
+  Git credential helper through the child process environment (not command
+  arguments). The helper answers only Git's matching host; selecting a
+  credential for another realm is rejected, and a project `none` override
+  disables plugin credentials for that realm. Repository hooks inherit that
+  child environment during the network command, so only use trusted
+  repositories.
 - Network commands use the scoped realm helper when one matches, otherwise
   Git's configured credentials or SSH agent, with `GIT_TERMINAL_PROMPT=0`, so
   Git will not ask for a username or password on the terminal. A credential
@@ -400,8 +441,9 @@ npm test
 Tests cover the Git parsers and snapshot/diff reads, stage/unstage and commit,
 branch switch and creation, fetch/pull/push against a temporary local bare
 remote, path and branch validation, the session-scoped RPC and origin fences,
-privacy patterns, DSH realm credential records, the host-scoped Git credential
-helper, AI commit-prompt framing/parsing and a fake-stream conversation through
+privacy patterns, named DSH credential records (including legacy realm records),
+the global default and per-project/per-realm selection, the host-scoped Git
+credential helper, AI commit-prompt framing/parsing and a fake-stream conversation through
 the Host RPC, the workbench and settings Client rendering (including the
 settings screen's own styles, separate panel id, tabs and Back-to-chat wiring),
 host-side UI-settings persistence, More/sidebar placement switching, and a smoke
@@ -415,7 +457,7 @@ themselves.
 它出現在兩個地方：
 
 - 對話上方 **對話／軌跡** 分頁旁的 **Git 工作台** 分頁；
-- **Git 工作台設定**：預設收喺左側欄嘅 **更多** 選單（一列 `role="menuitem"`），亦可以喺設定頁嘅「入口位置」改成放喺側欄主列表；佢會開啟獨立於對話嘅設定主頁，用嚟管理 HTTPS realm 認證。
+- **Git 工作台設定**：預設收喺左側欄嘅 **更多** 選單（一列 `role="menuitem"`），亦可以喺設定頁嘅「入口位置」改成放喺側欄主列表；佢會開啟獨立於對話嘅設定主頁，用嚟管理多個具名 HTTPS 憑證、全域預設，以及各項目嘅憑證選擇。
 
 兩個入口負責唔同任務，UI 亦刻意完全分開：對話內工作台係密集嘅儲存庫工作台；「Git 工作台設定」係全頁設定畫面，有自己嘅設定頁首、**返回對話**、分頁同憑證卡片，唔需要選中 Session，亦唔會讀取或改動任何儲存庫。設定頁自己 render 插件 CSS，所以即使未開過對話內 Git 工作台分頁，都一定完整套用樣式。
 
@@ -430,9 +472,17 @@ themselves.
 - **AI commit 草稿（可選）**：commit dock 的「AI 建議」按鈕只讀取**已暫存** stat/diff（最多 28,000 字元 patch），交畀目前 Session 選用的模型（否則 DSH 預設模型），依 `git-commit` skill 嘅 Conventional Commit 規則草擬 Summary 與 Description。佢**唔會自動暫存、執行 Git 或 commit**；已有草稿時會先確認先取代，生成後 focus 返 Summary。按一下才會將已暫存 diff 送去 model provider。冇 staged 改動或有衝突時按鈕停用。
 - **分支**：切換本機分支，或從 `HEAD` 或所選 commit 建立並切換新分支。工作區有未提交改動時，切換前會先確認；Host 會在切換前重新檢查工作區，未確認的 dirty 切換會被拒絕，避免過期快照跳過確認；若 Git 會覆蓋這些改動則會拒絕並說明原因。分支名稱會先以 `git check-ref-format` 驗證。
 - **同步**：Fetch 會取得遠端更新並 prune 失效的遠端追蹤 refs，且使用只寫入 `refs/remotes/<remote>/*` 的明確 refspec，不讓儲存庫的 fetch 設定移動或刪除本機分支；Pull 只允許快進，分支已分岔時會回報，不會建立 merge 或 rebase；Push 只有在介面中明確確認後，才會把目前分支送到設定的上游分支，對話框會列出分支、上游與領先的 commit 數（沒有領先時會說明）；確認會綁定當下的分支、上游與 `HEAD`，若送出前儲存庫有變動會拒絕並要求重新確認。Pull 與 Push 需要已切換到本機分支並設定上游分支。沒有強制推送，也不能自訂 refspec；Push 會停用 follow-tags、submodule recursion、mirror 與強制更新，避免設定令額外 refs 被發佈。
-- **簽章與認證**：最近 commit 的簽章驗證狀態、實際生效的簽章設定、`credential.helper` 名稱，以及遠端名稱、協定與主機（移除 URL 中的使用者資訊）。helper 的參數與 inline `!command` 不會顯示，只顯示執行檔名稱。工作台本身唔會讀取 credential helper 儲存區或 OS keychain，亦唔會顯示 token 或私鑰。
-- **左側 → Git 工作台設定**：獨立全頁設定畫面，唔係會話內工作台嘅副本，亦唔需要 Session。設定頁首有 sliders 圖示同 **返回對話**（經 DSH layout 返對話）；hero 顯示本機儲存與已儲存數量；兩個分頁：**Realm 認證**（憑證卡片、狀態、編輯／移除、右側新增／編輯表單）同 **安全與範圍**（fetch／pull／push 請求路徑、四個說明卡、設定與儲存庫操作嘅界線）。另有 **入口位置** 卡：兩個 radio 選項「收在『更多』」／「放在側欄」，經 `uiSettingsGet`／`uiSettingsUpdate` RPC 儲存。側欄「更多」嗰列自帶只用 `--dsw-alias-*` tokens 嘅 CSS；click 時先 `onDismiss()`，再用 `layout.selectPanel('git-workbench-settings')` 開設定面板（唔靠 More 嘅 `onOpen(id)`）。可新增／更新／移除 HTTPS realm 認證（realm 主機、使用者名稱、token 或密碼）；秘密只寫、唔會列出或預填；移除前會確認。窄版會變單欄、分頁全寬、設定頁獨立捲動。
+- **簽章與認證**：最近 commit 的簽章驗證狀態、實際生效的簽章設定、`credential.helper` 名稱，以及遠端名稱、協定與主機（移除 URL 中的使用者資訊）。另設 **項目憑證** 卡：為目前 repository 每個 HTTPS remote realm 提供獨立下拉選單，可揀自動、只用 Git helper、或指定該 realm 嘅已儲存憑證；「管理憑證」按鈕會開設定頁。helper 的參數與 inline `!command` 不會顯示，只顯示執行檔名稱。工作台本身唔會讀取 credential helper 儲存區或 OS keychain，亦唔會顯示 token 或私鑰。
+- **左側 → Git 工作台設定**：獨立全頁設定畫面，唔係會話內工作台嘅副本，亦唔需要 Session。設定頁首有 sliders 圖示同 **返回對話**（經 DSH layout 返對話）；hero 顯示本機儲存與已儲存數量；兩個分頁：**Realm 認證**（具名憑證卡片、預設標籤、預設下拉選單、編輯／移除、右側新增／編輯表單）同 **安全與範圍**（fetch／pull／push 請求路徑、四個說明卡、設定與儲存庫操作嘅界線）。新增表單有 **常用主機** 選單（GitHub、GitLab、Bitbucket、Gitee、Codeberg、Azure DevOps），揀咗會自動填 realm；亦可揀「自訂主機…」再自由輸入任何 HTTPS 主機或非預設 port。另有 **入口位置** 卡：兩個 radio 選項「收在『更多』」／「放在側欄」，經 `uiSettingsGet`／`uiSettingsUpdate` RPC 儲存。側欄「更多」嗰列自帶只用 `--dsw-alias-*` tokens 嘅 CSS；click 時先 `onDismiss()`，再用 `layout.selectPanel('git-workbench-settings')` 開設定面板（唔靠 More 嘅 `onOpen(id)`）。可新增／更新／移除多個 HTTPS 憑證（可選名稱、realm 主機、使用者名稱、token 或密碼）；同一個 realm 可以有多個帳號；秘密只寫、唔會列出或預填；移除前會確認。窄版會變單欄、分頁全寬、設定頁獨立捲動。
 - **注意力提示**：有未提交改動時，側欄 **Changes** 會顯示琥珀色數量，唔喺 Changes 視圖時再加一個緩慢脈動圓點；History 與 Signatures & credentials 會顯示精簡嘅 **未提交改動** bar 同 **查看改動** 按鈕。有衝突時提示升級成紅色；進入 Changes 後，view bar 用彩色 pill 顯示衝突／未暫存／已暫存數量，group count badge 亦沿用同一層級。`prefers-reduced-motion` 下停用脈動動畫。
+
+### 多個認證、預設與項目選擇
+
+設定頁可以儲存多個具名憑證，同一個 realm host 可以有多個帳號；每個憑證有可選嘅 **名稱**、HTTPS **realm host**（主機加可選非預設 port）、使用者名稱同唯讀秘密。新增憑證時可從 **常用主機** 選單揀 GitHub、GitLab、Bitbucket、Gitee、Codeberg 或 Azure DevOps，亦可揀「自訂主機…」後直接輸入任何 HTTPS 主機或非預設 port。**預設憑證** 用下拉選單揀，列表中嘅預設 row 有 **預設** 標籤；儲存第一個憑證會自動成為預設。編輯時 realm 唯讀，token 留空會保留舊秘密。
+
+喺對話工作台開 **簽章與認證 → 項目憑證**：每個 repository 嘅 HTTPS remote realm 都有一個獨立下拉選單（fetch 同 push URL 分開檢查再按 realm 群組，例如 `origin (fetch / push)`）。可以揀 **自動**（用 realm 匹配嘅預設憑證，或該 realm 唯一已儲存憑證；多過一個又冇預設就唔會亂揀）、**只用 Git credential helper**（唔用插件憑證），或者該 realm 其中一個已儲存憑證。選擇會即時經 `projectAuthGet`／`projectAuthSet` 儲存，按 repository root hash 同 realm 存喺 `~/.dsh/cache/dsh-git-tools/auth-settings.json`；瀏覽器唔會提供 repository 路徑。唔同地址嘅憑證互不影響：另一個 host 嘅憑證唔會出現喺呢個 realm 嘅選項，亦絕對唔會送去呢個 host。`credentialSetDefault` 改全域預設；刪除憑證會清走相關 default／project 引用。
+
+Fetch／Pull／Push 嘅解析次序：項目 override → 同 realm 匹配嘅預設憑證 → 該 realm 唯一憑證 → Git 自己嘅 helper。`none` override 會跳過之後嘅 fallback。舊有 `dsh-git-tools/realm-<hash>` 記錄仍然可讀、可編輯、可用；新憑證用 `dsh-git-tools/cred-<random>`。瀏覽器只會收到 id、label、realm、username、hasSecret、default／override ids，秘密唔會離開 Host。
 
 ### 會更動儲存庫的動作
 
@@ -453,7 +503,7 @@ commit 與 push 會沿用儲存庫設定的 Git hooks（例如 `pre-commit`、`c
 - Git 指令使用固定的參數陣列，不經過 shell。檔案操作只接受目前 `git status` 中出現的路徑；分支名稱以 `git check-ref-format` 驗證。
 - 不強制推送、不執行 `reset --hard`、不丟棄改動。Pull 只使用 `--ff-only`。Push 必須先明確確認，且只送往分支設定的上游分支，不接受任意 refspec；送出前會再次核對對話框顯示的分支、上游與 `HEAD`。
 - Git 工作台唔會自行讀取 credential helper 儲存區或 OS keychain，亦唔會喺工作台顯示 token 或私鑰；佢只讀取 `credential.helper` 名稱、遠端協定／主機（移除使用者資訊），以及簽章金鑰與 allowed-signers 檔案是否已設定。helper 參數、inline shell helper 與簽章金鑰路徑不會進入快照。
-- Realm 認證只會存為本插件擁有嘅 DSH credential record（`dsh-git-tools/realm-<hash>`）。RPC 永不回傳已儲存秘密；Host 只喺 HTTPS fetch／pull／push 前讀取匹配記錄，經 child process environment（唔係 command args）傳畀一個核對 protocol=https 同 host 嘅臨時 Git credential helper。Repository hooks 會繼承該 child environment，所以只對可信儲存庫使用。
+- HTTPS 憑證只會存為本插件擁有嘅 DSH credential record（新憑證係 `dsh-git-tools/cred-<random>`；舊有 `dsh-git-tools/realm-<hash>` 仍然會讀）。RPC 永不回傳已儲存秘密。預設同 per-project override 嘅 id 存喺 `~/.dsh/cache/dsh-git-tools/auth-settings.json`，以 repository root hash 同 realm 作 key，檔案冇任何秘密。Host 只喺 HTTPS fetch／pull／push 前按「項目 override → 同 realm 匹配嘅預設 → 該 exact realm 唯一憑證」解析，再經 child process environment（唔係 command args）傳畀一個核對 protocol=https 同 host 嘅臨時 Git credential helper。揀另一個 realm 嘅憑證會被拒絕；項目 `none` override 會停用該 realm 嘅插件憑證。Repository hooks 會繼承該 child environment，所以只對可信儲存庫使用。
 - 網路指令有匹配 realm 時使用上述 scoped helper，否則使用 Git 已設定嘅憑證或 SSH agent，並設定 `GIT_TERMINAL_PROMPT=0`，所以 Git 不會在終端詢問帳密。若憑證 helper 或 SSH agent 本身需要互動，仍可能卡住至 60 秒逾時；建議設定非互動認證。
 - Hooks 與儲存庫設定的 Git 程式（credential helper、簽章工具、diff driver）會以 Host 環境與儲存庫設定執行；只對可信任的儲存庫使用 Git 工作台。
 
